@@ -1,10 +1,12 @@
 """Tests for the content API."""
 
+import logging
+
 import pytest
 from sqlalchemy import func, select
 
 from campaign_master.content import api as content_api
-from campaign_master.content import planning
+from campaign_master.content import models, planning
 from campaign_master.content.database import get_session_factory, transaction
 from campaign_master.content.models import ObjectID
 
@@ -76,6 +78,19 @@ class TestDatabaseOperations:
         invalid_rule = planning.Rule(obj_id=planning.ID(prefix="R", numeric=99999))
         with pytest.raises(ValueError, match="not found"):
             content_api.update_object(invalid_rule)
+
+    def test_rule_from_pydantic_missing_id_warns_and_raises(self, db_session, caplog):
+        """Rule.from_pydantic logs a warning and raises when its ObjectID is not in the DB."""
+        orphan_rule = planning.Rule(obj_id=planning.ID(prefix="R", numeric=99999))
+        with caplog.at_level(logging.WARNING, logger="campaign_master.content.models"):
+            with pytest.raises(ValueError, match="No ID found for Rule"):
+                with transaction() as session:
+                    models.Rule.from_pydantic(orphan_rule, session=session)
+
+        assert any(
+            record.levelno == logging.WARNING and "No ID found for Rule" in record.getMessage()
+            for record in caplog.records
+        )
 
     def test_error_handling_in_delete(self, db_session):
         """Test that delete handles non-existent objects correctly."""

@@ -268,8 +268,8 @@ class Rule(ObjectBase):
                 session=session,
             )
             if not obj_id_db:
-                # FIXME: This should not happen due to pydantic validation, log warning
-                # logger.warning("No ID found for Rule: %s", obj.obj_id)
+                # This should not happen due to pydantic validation.
+                logger.warning("No ID found for Rule: %s", obj.obj_id)
                 # obj_id_db = content_api._generate_id(
                 #     prefix=obj.obj_id.prefix, proto_user_id=proto_user_id, session=session, auto_commit=False
                 # )
