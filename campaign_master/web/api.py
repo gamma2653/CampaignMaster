@@ -37,6 +37,35 @@ def _require_existing_references(
             raise HTTPException(status_code=422, detail=f"{field}: {ref} does not exist")
 
 
+def _require_existing_execution_references(
+    plan_id: planning.ID,
+    entries: list[executing.ExecutionEntry],
+    proto_user_id: int,
+    stored: executing.CampaignExecution | None = None,
+    session: Session | None = None,
+) -> None:
+    """
+    Raise a 422 for an execution's campaign_plan_id or entry entity_id that points to no object of this user.
+
+    An execution stores these as given, so without this it would be saved pointing at nothing. On update,
+    references the stored execution already has are let through: the object may have been deleted since, and
+    the session must stay editable.
+    """
+    known_plan = None
+    known_entities: set[tuple[str, int]] = set()
+    if stored is not None:
+        known_plan = (stored.campaign_plan_id.prefix, stored.campaign_plan_id.numeric)
+        known_entities = {(e.entity_id.prefix, e.entity_id.numeric) for e in stored.entries}
+    if (plan_id.prefix, plan_id.numeric) != known_plan:
+        if plan_id.numeric != 0 and plan_id.prefix != "CampPlan":
+            raise HTTPException(status_code=422, detail=f"campaign_plan_id: {plan_id} is not a campaign plan")
+        _require_existing_references([plan_id], "campaign_plan_id", proto_user_id, session=session)
+    for i, entry in enumerate(entries):
+        if (entry.entity_id.prefix, entry.entity_id.numeric) in known_entities:
+            continue
+        _require_existing_references([entry.entity_id], f"entries[{i}].entity_id", proto_user_id, session=session)
+
+
 # Pydantic models for API request/response
 class PointCreate(BaseModel):
     name: str
@@ -1997,6 +2026,7 @@ def create_execution(ex_data: ExecutionCreate, user: AuthUser = Depends(get_auth
                 numeric=ex_data.campaign_plan_id["numeric"],
             )
             entries = _parse_entries(ex_data.entries)
+            _require_existing_execution_references(plan_id, entries, proto_user_id, session=session)
             new_ex = executing.CampaignExecution(
                 obj_id=new_id,  # type: ignore[arg-type]
                 campaign_plan_id=plan_id,
@@ -2012,6 +2042,8 @@ def create_execution(ex_data: ExecutionCreate, user: AuthUser = Depends(get_auth
             )
             created = cast(executing.CampaignExecution, created)
         return _serialize_execution(created)
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -2031,6 +2063,9 @@ def update_execution(numeric: int, ex_data: ExecutionUpdate, user: AuthUser = De
             numeric=ex_data.campaign_plan_id["numeric"],
         )
         entries = _parse_entries(ex_data.entries)
+        _require_existing_execution_references(
+            plan_id, entries, proto_user_id, stored=cast(executing.CampaignExecution, existing)
+        )
         updated = executing.CampaignExecution(
             obj_id=ex_id,  # type: ignore[arg-type]
             campaign_plan_id=plan_id,
