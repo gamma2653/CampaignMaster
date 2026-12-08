@@ -611,6 +611,8 @@ def create_segment(seg_data: SegmentCreate, user: AuthUser = Depends(get_authent
                 start=start_id,
                 end=end_id,
             )
+            _require_existing_references([start_id], "start", proto_user_id, session=session)
+            _require_existing_references([end_id], "end", proto_user_id, session=session)
             created = content_api_functions.save_object(
                 obj=new_seg, proto_user_id=proto_user_id, session=session, auto_commit=False
             )
@@ -622,6 +624,8 @@ def create_segment(seg_data: SegmentCreate, user: AuthUser = Depends(get_authent
             "start": {"prefix": created.start.prefix, "numeric": created.start.numeric},
             "end": {"prefix": created.end.prefix, "numeric": created.end.numeric},
         }
+    except HTTPException:
+        raise
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
@@ -646,6 +650,8 @@ def update_segment(numeric: int, seg_data: SegmentUpdate, user: AuthUser = Depen
             start=start_id,
             end=end_id,
         )
+        _require_existing_references([start_id], "start", proto_user_id)
+        _require_existing_references([end_id], "end", proto_user_id)
         result = content_api_functions.update_object(obj=updated, proto_user_id=proto_user_id)
         result = cast(planning.Segment, result)
         return {
