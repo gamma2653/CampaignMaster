@@ -777,10 +777,12 @@ def create_arc(arc_data: ArcCreate, user: AuthUser = Depends(get_authenticated_u
             )
             # Convert segment dicts to Segment objects
             segments = []
-            for seg_dict in arc_data.segments:
+            for i, seg_dict in enumerate(arc_data.segments):
                 seg_id = planning.ID(prefix=seg_dict["obj_id"]["prefix"], numeric=seg_dict["obj_id"]["numeric"])
                 start_id = planning.ID(prefix=seg_dict["start"]["prefix"], numeric=seg_dict["start"]["numeric"])
                 end_id = planning.ID(prefix=seg_dict["end"]["prefix"], numeric=seg_dict["end"]["numeric"])
+                _require_existing_references([start_id], f"segments[{i}].start", proto_user_id, session=session)
+                _require_existing_references([end_id], f"segments[{i}].end", proto_user_id, session=session)
                 segments.append(
                     planning.Segment(
                         obj_id=seg_id,  # type: ignore[arg-type]
@@ -815,6 +817,8 @@ def create_arc(arc_data: ArcCreate, user: AuthUser = Depends(get_authenticated_u
                 for s in created.segments
             ],
         }
+    except HTTPException:
+        raise
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
@@ -831,10 +835,12 @@ def update_arc(numeric: int, arc_data: ArcUpdate, user: AuthUser = Depends(get_a
         if not existing:
             raise HTTPException(status_code=404, detail="Arc not found")
         segments = []
-        for seg_dict in arc_data.segments:
+        for i, seg_dict in enumerate(arc_data.segments):
             seg_id = planning.ID(prefix=seg_dict["obj_id"]["prefix"], numeric=seg_dict["obj_id"]["numeric"])
             start_id = planning.ID(prefix=seg_dict["start"]["prefix"], numeric=seg_dict["start"]["numeric"])
             end_id = planning.ID(prefix=seg_dict["end"]["prefix"], numeric=seg_dict["end"]["numeric"])
+            _require_existing_references([start_id], f"segments[{i}].start", proto_user_id)
+            _require_existing_references([end_id], f"segments[{i}].end", proto_user_id)
             segments.append(
                 planning.Segment(
                     obj_id=seg_id,  # type: ignore[arg-type]
