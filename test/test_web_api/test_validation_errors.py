@@ -29,6 +29,7 @@ INVALID_CREATES = [
     pytest.param("point", {"objective": {"prefix": "O", "numeric": -1}}, "numeric", id="negative-numeric"),
     pytest.param("agent_config", {"max_tokens": 0}, "max_tokens", id="agent-max-tokens"),
     pytest.param("agent_config", {"temperature": 3.0}, "temperature", id="agent-temperature"),
+    pytest.param("agent_config", {"provider_type": "opnai"}, "provider_type", id="agent-unknown-provider"),
     pytest.param(
         "arc",
         {
@@ -105,6 +106,34 @@ def test_invalid_agent_config_update_returns_422(
 
     assert response.status_code == 422, response.text
     assert "temperature" in response.json()["detail"]
+
+
+def test_unknown_provider_update_returns_422_and_keeps_stored_config(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    created = create_test_resource("agent_config")
+    numeric = created["obj_id"]["numeric"]
+    endpoint = f"/api/campaign/ag/{numeric}"
+
+    update = dict(RESOURCE_CONFIGS["agent_config"]["update_data"])
+    update["obj_id"] = created["obj_id"]
+    update["provider_type"] = "not-a-provider"
+    response = test_client.put(endpoint, json=update)
+
+    assert response.status_code == 422, response.text
+    assert "provider_type" in response.json()["detail"]
+
+    stored = test_client.get(endpoint)
+    assert stored.status_code == 200
+    assert stored.json()["provider_type"] == created["provider_type"]
+
+
+def test_empty_provider_type_is_still_accepted(test_client: TestClient):
+    response = test_client.post("/api/campaign/ag", json=_with("agent_config", provider_type=""))
+
+    assert response.status_code == 200, response.text
+    assert response.json()["provider_type"] == ""
 
 
 def test_invalid_arc_update_returns_422(

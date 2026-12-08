@@ -5,6 +5,7 @@ from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.engine import Engine
 
+from ..ai.providers import PROVIDER_REGISTRY
 from ..content import api as content_api_functions
 from ..content import database as content_api
 from ..content import executing, planning
@@ -1639,6 +1640,15 @@ class AgentConfigResponse(BaseModel):
     system_prompt: str
 
 
+def _require_known_provider(provider_type: str) -> None:
+    """Refuse a provider_type that is not a registered AI provider. Empty means not configured yet."""
+    if provider_type and provider_type not in PROVIDER_REGISTRY:
+        raise HTTPException(
+            status_code=422,
+            detail=f"provider_type must be one of {sorted(PROVIDER_REGISTRY)}, got {provider_type!r}",
+        )
+
+
 @router.get("/campaign/ag", response_model=list[AgentConfigResponse])
 def list_agent_configs(user: AuthUser = Depends(get_authenticated_user)):
     """List all agent configs for a user."""
@@ -1698,6 +1708,7 @@ def get_agent_config(numeric: int, user: AuthUser = Depends(get_authenticated_us
 @router.post("/campaign/ag", response_model=AgentConfigResponse)
 def create_agent_config(config_data: AgentConfigCreate, user: AuthUser = Depends(get_authenticated_user)):
     """Create a new agent config."""
+    _require_known_provider(config_data.provider_type)
     proto_user_id = user.proto_user_id
     try:
         with transaction() as session:
@@ -1743,6 +1754,7 @@ def create_agent_config(config_data: AgentConfigCreate, user: AuthUser = Depends
 @router.put("/campaign/ag/{numeric}", response_model=AgentConfigResponse)
 def update_agent_config(numeric: int, config_data: AgentConfigUpdate, user: AuthUser = Depends(get_authenticated_user)):
     """Update an existing agent config."""
+    _require_known_provider(config_data.provider_type)
     proto_user_id = user.proto_user_id
     try:
         config_id = planning.ID(prefix="AG", numeric=numeric)
