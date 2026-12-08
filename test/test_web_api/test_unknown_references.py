@@ -178,3 +178,70 @@ def test_segment_with_placeholder_points_is_accepted(test_client: TestClient):
     )
 
     assert response.status_code == 200, response.text
+
+
+def _embedded_segment(start: dict, end: dict) -> dict[str, Any]:
+    return {
+        "obj_id": {"prefix": "S", "numeric": 999},
+        "name": "Embedded Segment",
+        "description": "A segment embedded in an arc",
+        "start": start,
+        "end": end,
+    }
+
+
+def test_arc_with_unknown_segment_start_returns_422_and_saves_nothing(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    point = create_test_resource("point")
+
+    response = test_client.post(
+        "/api/campaign/a",
+        json=_with("arc", segments=[_embedded_segment(MISSING_POINT, point["obj_id"])]),
+    )
+
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert "segments[0].start" in detail
+    assert "P-000999" in detail
+    assert test_client.get("/api/campaign/a").json() == []
+
+
+def test_arc_with_unknown_segment_end_names_its_position(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    point = create_test_resource("point")
+
+    response = test_client.post(
+        "/api/campaign/a",
+        json=_with(
+            "arc",
+            segments=[
+                _embedded_segment(point["obj_id"], point["obj_id"]),
+                _embedded_segment(point["obj_id"], MISSING_POINT),
+            ],
+        ),
+    )
+
+    assert response.status_code == 422, response.text
+    assert "segments[1].end" in response.json()["detail"]
+
+
+def test_arc_update_with_unknown_segment_point_returns_422_and_keeps_arc(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    arc = create_test_resource("arc")
+    endpoint = f"/api/campaign/a/{arc['obj_id']['numeric']}"
+
+    response = test_client.put(
+        endpoint,
+        json=_update("arc", arc["obj_id"], segments=[_embedded_segment(MISSING_POINT, PLACEHOLDER_POINT)]),
+    )
+
+    assert response.status_code == 422, response.text
+    assert "segments[0].start" in response.json()["detail"]
+    stored = test_client.get(endpoint).json()
+    assert stored["name"] == arc["name"]
