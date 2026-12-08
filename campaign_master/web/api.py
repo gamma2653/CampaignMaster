@@ -1147,6 +1147,10 @@ def create_character(char_data: CharacterCreate, user: AuthUser = Depends(get_au
                 storylines=storylines,
                 inventory=inventory,
             )
+
+            _require_existing_references(list(storylines), "storylines", proto_user_id, session=session)
+            _require_existing_references(list(inventory), "inventory", proto_user_id, session=session)
+
             created = content_api_functions.save_object(
                 obj=new_char, proto_user_id=proto_user_id, session=session, auto_commit=False
             )
@@ -1161,6 +1165,8 @@ def create_character(char_data: CharacterCreate, user: AuthUser = Depends(get_au
             "storylines": [{"prefix": s.prefix, "numeric": s.numeric} for s in created.storylines],
             "inventory": [{"prefix": i.prefix, "numeric": i.numeric} for i in created.inventory],
         }
+    except HTTPException:
+        raise
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
@@ -1188,6 +1194,9 @@ def update_character(numeric: int, char_data: CharacterUpdate, user: AuthUser = 
             storylines=storylines,
             inventory=inventory,
         )
+        _require_existing_references(list(storylines), "storylines", proto_user_id)
+        _require_existing_references(list(inventory), "inventory", proto_user_id)
+
         result = content_api_functions.update_object(obj=updated, proto_user_id=proto_user_id)
         result = cast(planning.Character, result)
         return {
@@ -1313,6 +1322,8 @@ def create_location(loc_data: LocationCreate, user: AuthUser = Depends(get_authe
                 neighboring_locations=neighbors,
                 coords=loc_data.coords,
             )
+            _require_existing_references(list(neighbors), "neighboring_locations", proto_user_id, session=session)
+
             created = content_api_functions.save_object(
                 obj=new_loc, proto_user_id=proto_user_id, session=session, auto_commit=False
             )
@@ -1326,6 +1337,8 @@ def create_location(loc_data: LocationCreate, user: AuthUser = Depends(get_authe
             ],
             "coords": created.coords,
         }
+    except HTTPException:
+        raise
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
@@ -1349,6 +1362,8 @@ def update_location(numeric: int, loc_data: LocationUpdate, user: AuthUser = Dep
             neighboring_locations=neighbors,
             coords=loc_data.coords,
         )
+        _require_existing_references(list(neighbors), "neighboring_locations", proto_user_id)
+
         result = content_api_functions.update_object(obj=updated, proto_user_id=proto_user_id)
         result = cast(planning.Location, result)
         return {
