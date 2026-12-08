@@ -2,14 +2,7 @@
 import re
 from typing import Any, ClassVar, Optional, TypeVar
 
-from pydantic import (
-    BaseModel,
-    Field,
-    PrivateAttr,
-    ValidationInfo,
-    field_validator,
-    model_validator,
-)
+from pydantic import BaseModel, Field, PrivateAttr, ValidationInfo, field_validator, model_validator
 
 from ..util import get_basic_logger
 
@@ -371,6 +364,7 @@ class Location(Object):
     def neighbors_are_locations(cls, v: list[ID]) -> list[ID]:
         _require_prefix(v, "L", "neighboring_locations")
         return v
+
     coords: Optional[tuple[float, float] | tuple[float, float, float]] = None  # (latitude, longitude[, altitude])
     """
     The geographical coordinates of the location in-universe.
