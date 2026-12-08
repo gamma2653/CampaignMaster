@@ -7,6 +7,8 @@ from fastapi.testclient import TestClient
 from .conftest import RESOURCE_CONFIGS
 
 MISSING_OBJECTIVE = {"prefix": "O", "numeric": 999}
+MISSING_POINT = {"prefix": "P", "numeric": 999}
+PLACEHOLDER_POINT = {"prefix": "P", "numeric": 0}
 
 
 def _with(resource_name: str, **overrides: Any) -> dict[str, Any]:
@@ -110,3 +112,69 @@ def test_reference_to_another_users_objective_returns_422(
     response = test_client.post("/api/campaign/p", json=_with("point", objective=theirs.json()["obj_id"]))
 
     assert response.status_code == 422, response.text
+
+
+def test_segment_with_unknown_start_returns_422_and_saves_nothing(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    point = create_test_resource("point")
+
+    response = test_client.post(
+        "/api/campaign/s",
+        json=_with("segment", start=MISSING_POINT, end=point["obj_id"]),
+    )
+
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert "start" in detail
+    assert "P-000999" in detail
+    assert test_client.get("/api/campaign/s").json() == []
+
+
+def test_segment_with_unknown_end_returns_422(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    point = create_test_resource("point")
+
+    response = test_client.post(
+        "/api/campaign/s",
+        json=_with("segment", start=point["obj_id"], end=MISSING_POINT),
+    )
+
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    assert "end" in detail
+    assert "P-000999" in detail
+
+
+def test_segment_update_with_unknown_end_returns_422_and_keeps_points(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    first = create_test_resource("point")
+    second = create_test_resource("point")
+    segment = create_test_resource("segment", _with("segment", start=first["obj_id"], end=second["obj_id"]))
+    endpoint = f"/api/campaign/s/{segment['obj_id']['numeric']}"
+
+    response = test_client.put(
+        endpoint,
+        json=_update("segment", segment["obj_id"], start=first["obj_id"], end=MISSING_POINT),
+    )
+
+    assert response.status_code == 422, response.text
+    assert "end" in response.json()["detail"]
+    stored = test_client.get(endpoint).json()
+    assert stored["name"] == segment["name"]
+    assert stored["start"] == first["obj_id"]
+    assert stored["end"] == second["obj_id"]
+
+
+def test_segment_with_placeholder_points_is_accepted(test_client: TestClient):
+    response = test_client.post(
+        "/api/campaign/s",
+        json=_with("segment", start=PLACEHOLDER_POINT, end=PLACEHOLDER_POINT),
+    )
+
+    assert response.status_code == 200, response.text

@@ -58,14 +58,15 @@ RESOURCE_CONFIGS: dict[str, dict[str, Any]] = {
         "create_data": {
             "name": "Test Segment",
             "description": "A test segment",
-            "start": {"prefix": "P", "numeric": 1},
-            "end": {"prefix": "P", "numeric": 2},
+            # Placeholders: these tests create no points, and an unknown point is refused with 422.
+            "start": {"prefix": "P", "numeric": 0},
+            "end": {"prefix": "P", "numeric": 0},
         },
         "update_data": {
             "name": "Updated Segment",
             "description": "An updated segment",
-            "start": {"prefix": "P", "numeric": 1},
-            "end": {"prefix": "P", "numeric": 3},
+            "start": {"prefix": "P", "numeric": 0},
+            "end": {"prefix": "P", "numeric": 0},
         },
         "response_fields": ["obj_id", "name", "description", "start", "end"],
     },
