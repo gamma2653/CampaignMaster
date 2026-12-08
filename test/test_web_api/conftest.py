@@ -216,7 +216,8 @@ RESOURCE_CONFIGS: dict[str, dict[str, Any]] = {
             "refinement_mode": "structured",
             "entries": [
                 {
-                    "entity_id": {"prefix": "C", "numeric": 1},
+                    # A placeholder: executions refuse entities that do not exist (422).
+                    "entity_id": {"prefix": "C", "numeric": 0},
                     "entity_type": "Character",
                     "status": "in_progress",
                     "raw_notes": "Character was involved",
