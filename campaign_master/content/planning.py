@@ -2,7 +2,14 @@
 import re
 from typing import Any, ClassVar, Optional, TypeVar
 
-from pydantic import BaseModel, Field, PrivateAttr, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    PrivateAttr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from ..util import get_basic_logger
 
@@ -15,6 +22,11 @@ logger = get_basic_logger(__name__)
 id_pattern = re.compile(r"^([a-zA-Z]+)-(\d+)$")
 
 DEFAULT_ID_PREFIX = "MISC"
+
+MAX_AGENT_TEMPERATURE = 2.0
+"""
+Upper bound for AgentConfig.temperature (the widest range accepted by the supported providers).
+"""
 
 
 class ID(BaseModel):
@@ -69,8 +81,29 @@ class ID(BaseModel):
             raise ValueError(f"Invalid prefix: {v}. Must be letters only.")
         return v
 
+    @field_validator("numeric", mode="after")
+    @classmethod
+    def valid_numeric(cls, v: int) -> int:
+        if v < 0:
+            raise ValueError(f"Invalid numeric: {v}. Must be zero or greater.")
+        return v
+
     def __hash__(self) -> int:
         return hash((self.prefix, self.numeric))
+
+
+def _require_prefix(ids: "ID | list[ID] | None", expected: str, field_name: str) -> None:
+    """
+    Ensure every ID in `ids` uses the `expected` prefix.
+
+    Raises:
+        ValueError: If any ID references a different object type.
+    """
+    if ids is None:
+        return
+    for ref in ids if isinstance(ids, list) else [ids]:
+        if ref.prefix != expected:
+            raise ValueError(f"{field_name} must reference a '{expected}' ID, got '{ref}'")
 
 
 T = TypeVar("T")
@@ -204,6 +237,12 @@ class Point(Object):
     An optional reference to an Objective ID associated with this point.
     """
 
+    @field_validator("objective", mode="after")
+    @classmethod
+    def objective_is_objective(cls, v: Optional[ID]) -> Optional[ID]:
+        _require_prefix(v, "O", "objective")
+        return v
+
 
 class Segment(Object):
     _default_prefix: ClassVar[str] = "S"
@@ -224,6 +263,12 @@ class Segment(Object):
     """
     The ending point of the segment (reference by ID).
     """
+
+    @field_validator("start", "end", mode="after")
+    @classmethod
+    def endpoints_are_points(cls, v: ID, info: ValidationInfo) -> ID:
+        _require_prefix(v, "P", info.field_name or "point")
+        return v
 
 
 class Arc(Object):
@@ -293,6 +338,18 @@ class Character(Object):
     A list of item IDs that the character possesses.
     """
 
+    @field_validator("storylines", mode="after")
+    @classmethod
+    def storylines_are_arcs(cls, v: list[ID]) -> list[ID]:
+        _require_prefix(v, "A", "storylines")
+        return v
+
+    @field_validator("inventory", mode="after")
+    @classmethod
+    def inventory_are_items(cls, v: list[ID]) -> list[ID]:
+        _require_prefix(v, "I", "inventory")
+        return v
+
 
 class Location(Object):
     _default_prefix: ClassVar[str] = "L"
@@ -308,6 +365,12 @@ class Location(Object):
     """
     A list of IDs of neighboring locations.
     """
+
+    @field_validator("neighboring_locations", mode="after")
+    @classmethod
+    def neighbors_are_locations(cls, v: list[ID]) -> list[ID]:
+        _require_prefix(v, "L", "neighboring_locations")
+        return v
     coords: Optional[tuple[float, float] | tuple[float, float, float]] = None  # (latitude, longitude[, altitude])
     """
     The geographical coordinates of the location in-universe.
@@ -361,6 +424,20 @@ class AgentConfig(Object):
 
     system_prompt: str = ""
     """Optional custom system prompt to append to the default TTRPG context."""
+
+    @field_validator("max_tokens", mode="after")
+    @classmethod
+    def positive_max_tokens(cls, v: int) -> int:
+        if v < 1:
+            raise ValueError(f"max_tokens must be at least 1, got {v}")
+        return v
+
+    @field_validator("temperature", mode="after")
+    @classmethod
+    def temperature_in_range(cls, v: float) -> float:
+        if not 0.0 <= v <= MAX_AGENT_TEMPERATURE:
+            raise ValueError(f"temperature must be between 0.0 and {MAX_AGENT_TEMPERATURE}, got {v}")
+        return v
 
 
 class CampaignPlan(Object):
