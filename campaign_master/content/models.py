@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Self
+from typing import Self, TypeVar
 
 from sqlalchemy import DateTime, ForeignKey, String, select
 from sqlalchemy.orm import Mapped, Session, declarative_base, mapped_column, relationship
@@ -214,6 +214,38 @@ class ObjectBase(
         return f"<{self.__class__.__name__}(obj_id={self.id})>"
 
 
+_Referenced = TypeVar("_Referenced", bound=ObjectBase)
+
+
+def _resolve_reference(
+    model: type[_Referenced],
+    ref: "planning.ID | None",
+    proto_user_id: int,
+    session: Session,
+) -> _Referenced | None:
+    """
+    Find the object a reference points to, or None.
+
+    References are looked up, never created. ObjectID.from_pydantic would generate a fresh ID
+    for an unknown reference, leaving an orphan ObjectID row and using up a number, so it is
+    only for an object's own ID. A numeric of 0 is the "no object" placeholder (Segment start/end).
+    """
+    if ref is None or ref.numeric == 0:
+        return None
+    from . import api as content_api
+
+    db_obj_id = content_api._retrieve_id(
+        prefix=ref.prefix,
+        numeric=ref.numeric,
+        proto_user_id=proto_user_id,
+        session=session,
+    )
+    if db_obj_id is None:
+        logger.warning("Ignoring reference to unknown ID %s", ref)
+        return None
+    return session.execute(select(model).where(model.id == db_obj_id.id)).scalars().first()
+
+
 class RuleComponent(Base):
     __tablename__ = "rule_component"
     """
@@ -384,8 +416,7 @@ class Objective(ObjectBase):
 
             # Handle prerequisites (list of Objective IDs - self-referential)
             for prereq_id in obj.prerequisites:
-                prereq_obj_id = ObjectID.from_pydantic(prereq_id, proto_user_id=proto_user_id, session=session)
-                prereq = session.execute(select(cls).where(cls.id == prereq_obj_id.id)).scalars().first()
+                prereq = _resolve_reference(cls, prereq_id, proto_user_id, session)
                 if prereq:
                     objective.prerequisites.append(prereq)
 
@@ -414,8 +445,7 @@ class Objective(ObjectBase):
         # Update prerequisites relationship
         self.prerequisites.clear()
         for prereq_id in obj.prerequisites:
-            prereq_obj_id = ObjectID.from_pydantic(prereq_id, proto_user_id=proto_user_id, session=session)
-            prereq = session.execute(select(Objective).where(Objective.id == prereq_obj_id.id)).scalars().first()
+            prereq = _resolve_reference(Objective, prereq_id, proto_user_id, session)
             if prereq:
                 self.prerequisites.append(prereq)
 
@@ -454,16 +484,14 @@ class Point(ObjectBase):
             existing = session.execute(select(cls).where(cls.id == db_obj_id.id)).scalars().first()
             if existing:
                 return existing
-            # Get the objective_id if an objective is specified
-            objective_obj_id = None
-            if obj.objective:
-                objective_obj_id = ObjectID.from_pydantic(obj.objective, proto_user_id=proto_user_id, session=session)
+            # Link the objective only if it exists
+            objective = _resolve_reference(Objective, obj.objective, proto_user_id, session)
 
             return cls(
                 id=db_obj_id.id,
                 name=obj.name,
                 description=obj.description,
-                objective_id=objective_obj_id.id if objective_obj_id else None,
+                objective_id=objective.id if objective else None,
             )
 
         if session is None:
@@ -483,12 +511,8 @@ class Point(ObjectBase):
         self.name = obj.name
         self.description = obj.description
 
-        if obj.objective:
-            # Find the objective by ID
-            obj_id = ObjectID.from_pydantic(obj.objective, proto_user_id=proto_user_id, session=session)
-            self.objective_id = obj_id.id
-        else:
-            self.objective_id = None
+        objective = _resolve_reference(Objective, obj.objective, proto_user_id, session)
+        self.objective_id = objective.id if objective else None
 
 
 class Segment(ObjectBase):
@@ -529,16 +553,16 @@ class Segment(ObjectBase):
             existing = session.execute(select(cls).where(cls.id == db_obj_id.id)).scalars().first()
             if existing:
                 return existing
-            # Try to find the start and end points in the database
-            start_obj_id = ObjectID.from_pydantic(obj.start, proto_user_id=proto_user_id, session=session)
-            end_obj_id = ObjectID.from_pydantic(obj.end, proto_user_id=proto_user_id, session=session)
+            # Link the start and end points only if they exist (P-000000 means "none")
+            start = _resolve_reference(Point, obj.start, proto_user_id, session)
+            end = _resolve_reference(Point, obj.end, proto_user_id, session)
 
             return cls(
                 id=db_obj_id.id,
                 name=obj.name,
                 description=obj.description,
-                start_id=start_obj_id.id if start_obj_id.numeric != 0 else None,
-                end_id=end_obj_id.id if end_obj_id.numeric != 0 else None,
+                start_id=start.id if start else None,
+                end_id=end.id if end else None,
             )
 
         if session is None:
@@ -557,18 +581,11 @@ class Segment(ObjectBase):
         proto_user_id = self.obj_id(session=session).proto_user_id
         self.name = obj.name
         self.description = obj.description
-        # Update start point reference
-        if obj.start:
-            start_obj_id = ObjectID.from_pydantic(obj.start, proto_user_id=proto_user_id, session=session)
-            self.start_id = start_obj_id.id if start_obj_id.numeric != 0 else None
-        else:
-            self.start_id = None
-        # Update end point reference
-        if obj.end:
-            end_obj_id = ObjectID.from_pydantic(obj.end, proto_user_id=proto_user_id, session=session)
-            self.end_id = end_obj_id.id if end_obj_id.numeric != 0 else None
-        else:
-            self.end_id = None
+        # Update point references (P-000000 means "none")
+        start = _resolve_reference(Point, obj.start, proto_user_id, session)
+        self.start_id = start.id if start else None
+        end = _resolve_reference(Point, obj.end, proto_user_id, session)
+        self.end_id = end.id if end else None
 
 
 class Arc(ObjectBase):
@@ -852,15 +869,13 @@ class Character(ObjectBase):
 
             # Handle inventory (list of Item IDs)
             for item_id in obj.inventory:
-                item_obj_id = ObjectID.from_pydantic(item_id, proto_user_id=proto_user_id, session=session)
-                item = session.execute(select(Item).where(Item.id == item_obj_id.id)).scalars().first()
+                item = _resolve_reference(Item, item_id, proto_user_id, session)
                 if item:
                     character.inventory.append(item)
 
             # Handle storylines (list of Arc IDs)
             for arc_id in obj.storylines:
-                arc_obj_id = ObjectID.from_pydantic(arc_id, proto_user_id=proto_user_id, session=session)
-                arc = session.execute(select(Arc).where(Arc.id == arc_obj_id.id)).scalars().first()
+                arc = _resolve_reference(Arc, arc_id, proto_user_id, session)
                 if arc:
                     character.storylines.append(arc)
 
@@ -895,16 +910,14 @@ class Character(ObjectBase):
         # Update inventory relationship
         self.inventory.clear()
         for item_id in obj.inventory:
-            item_obj_id = ObjectID.from_pydantic(item_id, proto_user_id=proto_user_id, session=session)
-            item = session.execute(select(Item).where(Item.id == item_obj_id.id)).scalars().first()
+            item = _resolve_reference(Item, item_id, proto_user_id, session)
             if item:
                 self.inventory.append(item)
 
         # Update storylines relationship
         self.storylines.clear()
         for arc_id in obj.storylines:
-            arc_obj_id = ObjectID.from_pydantic(arc_id, proto_user_id=proto_user_id, session=session)
-            arc = session.execute(select(Arc).where(Arc.id == arc_obj_id.id)).scalars().first()
+            arc = _resolve_reference(Arc, arc_id, proto_user_id, session)
             if arc:
                 self.storylines.append(arc)
 
@@ -1012,8 +1025,7 @@ class Location(ObjectBase):
 
             # Handle neighboring_locations (list of Location IDs)
             for neighbor_id in obj.neighboring_locations:
-                neighbor_obj_id = ObjectID.from_pydantic(neighbor_id, proto_user_id=proto_user_id, session=session)
-                neighbor = session.execute(select(cls).where(cls.id == neighbor_obj_id.id)).scalars().first()
+                neighbor = _resolve_reference(cls, neighbor_id, proto_user_id, session)
                 if neighbor:
                     location.neighboring_locations.append(neighbor)
 
@@ -1055,8 +1067,7 @@ class Location(ObjectBase):
         # Update neighboring_locations relationship
         self.neighboring_locations.clear()
         for neighbor_id in obj.neighboring_locations:
-            neighbor_obj_id = ObjectID.from_pydantic(neighbor_id, proto_user_id=proto_user_id, session=session)
-            neighbor = session.execute(select(Location).where(Location.id == neighbor_obj_id.id)).scalars().first()
+            neighbor = _resolve_reference(Location, neighbor_id, proto_user_id, session)
             if neighbor:
                 self.neighboring_locations.append(neighbor)
 
