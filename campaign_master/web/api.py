@@ -777,6 +777,8 @@ def create_arc(arc_data: ArcCreate, user: AuthUser = Depends(get_authenticated_u
                 for s in created.segments
             ],
         }
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -829,6 +831,8 @@ def update_arc(numeric: int, arc_data: ArcUpdate, user: AuthUser = Depends(get_a
         }
     except HTTPException:
         raise
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1571,6 +1575,8 @@ def update_campaign(numeric: int, camp_data: CampaignPlanUpdate, user: AuthUser 
         return _serialize_campaign(result)
     except HTTPException:
         raise
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
