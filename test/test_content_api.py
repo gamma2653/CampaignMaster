@@ -377,3 +377,55 @@ class TestNoDuplicateObjectIDs:
         # Verify total count is exactly 5
         total_count = self._get_total_object_id_count()
         assert total_count == 5, f"Expected 5 total ObjectIDs, found {total_count}"
+
+    def test_segment_without_points_creates_no_point_ids(self, db_session):
+        """A Segment whose start/end are the P-000000 placeholder must not generate Point IDs."""
+        segment = content_api.create_object(planning.Segment)
+        assert segment.start.numeric == 0
+        assert segment.end.numeric == 0
+        assert self._count_object_ids_with_prefix("P") == 0
+
+        # The first real Point still gets the first number
+        point = content_api.create_object(planning.Point)
+        assert point.obj_id.numeric == 1
+
+    def test_updating_segment_without_points_creates_no_point_ids(self, db_session):
+        """Updating a Segment with no points must not generate Point IDs either."""
+        segment = content_api.create_object(planning.Segment)
+        segment.name = "Renamed"
+        content_api.update_object(segment)
+        assert self._count_object_ids_with_prefix("P") == 0
+
+    def test_point_with_unknown_objective_is_saved_unlinked(self, db_session, caplog):
+        """A reference to an Objective that doesn't exist is dropped, not turned into a new ID."""
+        point_id = content_api.generate_id(prefix="P", proto_user_id=0)
+        point = planning.Point(
+            obj_id=point_id,
+            name="Test Point",
+            description="Test",
+            objective=planning.ID(prefix="O", numeric=42),
+        )
+        with caplog.at_level(logging.WARNING, logger="campaign_master.content.models"):
+            saved = content_api.save_object(point, proto_user_id=0)
+
+        assert saved.objective is None
+        assert self._count_object_ids_with_prefix("O") == 0
+        assert any(
+            record.levelno == logging.WARNING and "unknown ID" in record.getMessage() for record in caplog.records
+        )
+
+    def test_character_with_unknown_item_keeps_only_real_items(self, db_session):
+        """An unknown inventory reference is skipped without creating an Item ID."""
+        item = content_api.create_object(planning.Item)
+        char_id = content_api.generate_id(prefix="C", proto_user_id=0)
+        character = planning.Character(
+            obj_id=char_id,
+            name="Test Character",
+            role="NPC",
+            backstory="Test backstory",
+            inventory=[item.obj_id, planning.ID(prefix="I", numeric=99)],
+        )
+        saved = content_api.save_object(character, proto_user_id=0)
+
+        assert saved.inventory == [item.obj_id]
+        assert self._count_object_ids_with_prefix("I") == 1
