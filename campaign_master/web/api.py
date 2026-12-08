@@ -4,6 +4,7 @@ import fastapi
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.engine import Engine
+from sqlalchemy.orm import Session
 
 from ..ai.providers import PROVIDER_REGISTRY
 from ..content import api as content_api_functions
@@ -14,6 +15,26 @@ from ..content.models import AuthUser
 from .auth import get_authenticated_user
 
 router = fastapi.APIRouter()
+
+
+def _require_existing_references(
+    refs: list[planning.ID | None],
+    field: str,
+    proto_user_id: int,
+    session: Session | None = None,
+) -> None:
+    """
+    Raise a 422 naming the first reference in refs that points to no object of this user.
+
+    Without this, the object would be saved with the link silently dropped (see
+    models._resolve_reference). None and a numeric of 0 are placeholders, not references.
+    """
+    for ref in refs:
+        if ref is None or ref.numeric == 0:
+            continue
+        found = content_api_functions.retrieve_object(obj_id=ref, proto_user_id=proto_user_id, session=session)
+        if found is None:
+            raise HTTPException(status_code=422, detail=f"{field}: {ref} does not exist")
 
 
 # Pydantic models for API request/response
@@ -111,6 +132,8 @@ def create_point(point_data: PointCreate, user: AuthUser = Depends(get_authentic
                 objective=objective_id,
             )
 
+            _require_existing_references([objective_id], "objective", proto_user_id, session=session)
+
             # Save to database (in same transaction)
             created_point = content_api_functions.save_object(
                 obj=new_point, proto_user_id=proto_user_id, session=session, auto_commit=False
@@ -133,6 +156,8 @@ def create_point(point_data: PointCreate, user: AuthUser = Depends(get_authentic
                 else None
             ),
         }
+    except HTTPException:
+        raise
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
@@ -165,6 +190,8 @@ def update_point(numeric: int, point_data: PointUpdate, user: AuthUser = Depends
             description=point_data.description,
             objective=objective_id,
         )
+
+        _require_existing_references([objective_id], "objective", proto_user_id)
 
         # Update in database
         result = content_api_functions.update_object(obj=updated_point, proto_user_id=proto_user_id)
@@ -434,6 +461,7 @@ def create_objective(obj_data: ObjectiveCreate, user: AuthUser = Depends(get_aut
                 components=obj_data.components,
                 prerequisites=prereqs,
             )
+            _require_existing_references(list(prereqs), "prerequisites", proto_user_id, session=session)
             created = content_api_functions.save_object(
                 obj=new_obj, proto_user_id=proto_user_id, session=session, auto_commit=False
             )
@@ -444,6 +472,8 @@ def create_objective(obj_data: ObjectiveCreate, user: AuthUser = Depends(get_aut
             "components": created.components,
             "prerequisites": [{"prefix": p.prefix, "numeric": p.numeric} for p in created.prerequisites],
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -464,6 +494,7 @@ def update_objective(numeric: int, obj_data: ObjectiveUpdate, user: AuthUser = D
             components=obj_data.components,
             prerequisites=prereqs,
         )
+        _require_existing_references(list(prereqs), "prerequisites", proto_user_id)
         result = content_api_functions.update_object(obj=updated, proto_user_id=proto_user_id)
         result = cast(planning.Objective, result)
         return {
