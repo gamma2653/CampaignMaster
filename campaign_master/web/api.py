@@ -2,7 +2,7 @@ from typing import cast
 
 import fastapi
 from fastapi import Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 from sqlalchemy.engine import Engine
 
 from ..content import api as content_api_functions
@@ -132,6 +132,8 @@ def create_point(point_data: PointCreate, user: AuthUser = Depends(get_authentic
                 else None
             ),
         }
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -180,6 +182,8 @@ def update_point(numeric: int, point_data: PointUpdate, user: AuthUser = Depends
         }
     except HTTPException:
         raise
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -586,6 +590,8 @@ def create_segment(seg_data: SegmentCreate, user: AuthUser = Depends(get_authent
             "start": {"prefix": created.start.prefix, "numeric": created.start.numeric},
             "end": {"prefix": created.end.prefix, "numeric": created.end.numeric},
         }
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -619,6 +625,8 @@ def update_segment(numeric: int, seg_data: SegmentUpdate, user: AuthUser = Depen
         }
     except HTTPException:
         raise
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1105,6 +1113,8 @@ def create_character(char_data: CharacterCreate, user: AuthUser = Depends(get_au
             "storylines": [{"prefix": s.prefix, "numeric": s.numeric} for s in created.storylines],
             "inventory": [{"prefix": i.prefix, "numeric": i.numeric} for i in created.inventory],
         }
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1144,6 +1154,8 @@ def update_character(numeric: int, char_data: CharacterUpdate, user: AuthUser = 
         }
     except HTTPException:
         raise
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1266,6 +1278,8 @@ def create_location(loc_data: LocationCreate, user: AuthUser = Depends(get_authe
             ],
             "coords": created.coords,
         }
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1298,6 +1312,8 @@ def update_location(numeric: int, loc_data: LocationUpdate, user: AuthUser = Dep
         }
     except HTTPException:
         raise
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1712,6 +1728,8 @@ def create_agent_config(config_data: AgentConfigCreate, user: AuthUser = Depends
             "is_enabled": created.is_enabled,
             "system_prompt": created.system_prompt,
         }
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -1755,6 +1773,8 @@ def update_agent_config(numeric: int, config_data: AgentConfigUpdate, user: Auth
         }
     except HTTPException:
         raise
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
