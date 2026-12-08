@@ -109,7 +109,12 @@ def test_execution_update_with_unknown_entity_returns_422_and_keeps_stored(
 ):
     execution = create_test_resource("campaign_execution")
     endpoint = f"/api/campaign/ex/{execution['obj_id']['numeric']}"
-    data = _with("campaign_execution", title="Changed", entries=[_entry(MISSING_CHARACTER)])
+    data = _with(
+        "campaign_execution",
+        obj_id=execution["obj_id"],
+        title="Changed",
+        entries=[_entry(MISSING_CHARACTER)],
+    )
 
     response = test_client.put(endpoint, json=data)
 
@@ -131,7 +136,9 @@ def test_execution_update_keeps_references_to_objects_deleted_since(
     assert deleted.status_code == 200, deleted.text
     endpoint = f"/api/campaign/ex/{execution['obj_id']['numeric']}"
 
-    response = test_client.put(endpoint, json=_with("campaign_execution", title="Notes added later", entries=entries))
+    data = _with("campaign_execution", obj_id=execution["obj_id"], title="Notes added later", entries=entries)
+
+    response = test_client.put(endpoint, json=data)
 
     assert response.status_code == 200, response.text
     assert test_client.get(endpoint).json()["title"] == "Notes added later"
