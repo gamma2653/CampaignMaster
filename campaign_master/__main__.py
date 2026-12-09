@@ -2,20 +2,25 @@ import argparse
 import sys
 
 parser = argparse.ArgumentParser(description="Campaign Master - Manage your tabletop RPG campaigns")
-parser.add_argument("--debug", action="store_true", help="Enable debug mode with verbose logging")
+parser.add_argument(
+    "--debug",
+    action="store_true",
+    default=None,
+    help="Enable debug mode with verbose logging (web default: CM_debug_mode, else off)",
+)
 parser.add_argument("--gui", action="store_true", help="Launch the GUI application")
 parser.add_argument("--web", action="store_true", help="Launch the web application")
 parser.add_argument(
     "--host",
     type=str,
-    default="127.0.0.1",
-    help="Host for the web application (default: 127.0.0.1)",
+    default=None,
+    help="Host for the web application (default: CM_web_host, else 127.0.0.1)",
 )
 parser.add_argument(
     "--port",
     type=int,
-    default=8000,
-    help="Port for the web application (default: 8000)",
+    default=None,
+    help="Port for the web application (default: CM_web_port, else 8000)",
 )
 
 if __name__ == "__main__":

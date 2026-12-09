@@ -7,7 +7,7 @@ from fastapi.staticfiles import StaticFiles
 from ..content import database as content_api
 from ..util import get_resource_path, get_uvicorn_log_config
 from .auth import router as auth_router
-from .settings import Settings
+from .settings import Settings, resolve_server_options
 
 
 @asynccontextmanager
@@ -60,9 +60,7 @@ def run_dev(host: str | None = None, port: int | None = None, debug: bool | None
     When debug=True, logs are written to both console and a log file
     (default: logs/fastapi_debug.log). Configure via CM_log_dir and CM_log_filename.
     """
-    host = host or settings.web_host
-    port = port or settings.web_port
-    debug = debug if debug is not None else settings.debug_mode
+    host, port, debug = resolve_server_options(host, port, debug, settings)
     initialize_app(settings)
 
     uvicorn_kwargs = {
