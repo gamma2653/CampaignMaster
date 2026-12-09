@@ -395,3 +395,139 @@ class TestCampaignExecutionEdit:
 
         widget = CampaignExecutionEdit()
         assert widget.session_date.placeholderText() == "YYYY-MM-DD"
+
+
+def _named_plan() -> planning.CampaignPlan:
+    """A plan with one named character and one unnamed location."""
+    return planning.CampaignPlan(
+        obj_id=planning.ID(prefix="CampPlan", numeric=1),
+        title="Curse",
+        characters=[planning.Character(obj_id=planning.ID(prefix="C", numeric=10), name="Hero")],
+        locations=[planning.Location(obj_id=planning.ID(prefix="L", numeric=20))],
+    )
+
+
+class TestEntityNames:
+    """Tracked entities are shown, and given to the AI, by their names in the linked plan."""
+
+    def test_entry_shows_name(self, qapp, entry):
+        from campaign_master.gui.widgets.executing import ExecutionEntryEdit
+
+        widget = ExecutionEntryEdit(entry, entity_name="Grukk")
+        assert widget.entity_name_label.text() == "Grukk"
+        assert widget.extraction_name() == "Grukk"
+
+    def test_entry_without_name(self, qapp, entry):
+        from campaign_master.gui.widgets.executing import UNKNOWN_NAME_TEXT, ExecutionEntryEdit
+
+        widget = ExecutionEntryEdit(entry)
+        assert widget.entity_name_label.text() == UNKNOWN_NAME_TEXT
+        assert widget.extraction_name() == str(entry.entity_id)
+
+    def test_name_does_not_change_export(self, qapp, entry):
+        from campaign_master.gui.widgets.executing import ExecutionEntryEdit
+
+        widget = ExecutionEntryEdit(entry, entity_name="Grukk")
+        assert widget.export_entry().entity_id == entry.entity_id
+
+    @patch("campaign_master.gui.widgets.executing.content_api")
+    def test_populate_names_entries(self, mock_api, qapp):
+        from campaign_master.gui.widgets.executing import UNKNOWN_NAME_TEXT, CampaignExecutionEdit
+
+        plan = _named_plan()
+        mock_api.retrieve_objects.return_value = [plan]
+        mock_api.retrieve_object.return_value = plan
+        execution = executing.CampaignExecution(
+            obj_id=planning.ID(prefix="EX", numeric=1),
+            campaign_plan_id=plan.obj_id,
+        )
+
+        widget = CampaignExecutionEdit(execution)
+        widget._populate_entries_from_plan()
+
+        names = {w.entity_id_label.text(): w.entity_name_label.text() for w in widget.entry_widgets}
+        assert names == {
+            str(planning.ID(prefix="C", numeric=10)): "Hero",
+            str(planning.ID(prefix="L", numeric=20)): UNKNOWN_NAME_TEXT,
+        }
+
+    @patch("campaign_master.gui.widgets.executing.content_api")
+    def test_existing_entries_named_on_open(self, mock_api, qapp):
+        from campaign_master.gui.widgets.executing import CampaignExecutionEdit
+
+        plan = _named_plan()
+        mock_api.retrieve_objects.return_value = [plan]
+        mock_api.retrieve_object.return_value = plan
+        execution = executing.CampaignExecution(
+            obj_id=planning.ID(prefix="EX", numeric=1),
+            campaign_plan_id=plan.obj_id,
+            entries=[
+                executing.ExecutionEntry(entity_id=planning.ID(prefix="C", numeric=10), entity_type="Character"),
+            ],
+        )
+
+        widget = CampaignExecutionEdit(execution)
+        assert widget.entry_widgets[0].entity_name_label.text() == "Hero"
+
+    @patch("campaign_master.gui.widgets.executing.content_api")
+    def test_changing_plan_renames_entries(self, mock_api, qapp):
+        from campaign_master.gui.widgets.executing import UNKNOWN_NAME_TEXT, CampaignExecutionEdit
+
+        plan = _named_plan()
+        mock_api.retrieve_objects.return_value = [plan]
+        mock_api.retrieve_object.return_value = plan
+        execution = executing.CampaignExecution(
+            obj_id=planning.ID(prefix="EX", numeric=1),
+            campaign_plan_id=planning.ID(prefix="CampPlan", numeric=0),
+            entries=[
+                executing.ExecutionEntry(entity_id=planning.ID(prefix="C", numeric=10), entity_type="Character"),
+            ],
+        )
+
+        widget = CampaignExecutionEdit(execution)
+        assert widget.entry_widgets[0].entity_name_label.text() == UNKNOWN_NAME_TEXT
+
+        widget.plan_select.setCurrentIndex(widget.plan_select.findData(str(plan.obj_id)))
+        assert widget.entry_widgets[0].entity_name_label.text() == "Hero"
+
+    @patch("campaign_master.gui.widgets.executing.content_api")
+    def test_unreadable_plan_leaves_names_unknown(self, mock_api, qapp):
+        from campaign_master.gui.widgets.executing import UNKNOWN_NAME_TEXT, CampaignExecutionEdit
+
+        plan = _named_plan()
+        mock_api.retrieve_objects.return_value = [plan]
+        mock_api.retrieve_object.side_effect = RuntimeError("database is locked")
+        execution = executing.CampaignExecution(
+            obj_id=planning.ID(prefix="EX", numeric=2),
+            campaign_plan_id=plan.obj_id,
+            entries=[
+                executing.ExecutionEntry(entity_id=planning.ID(prefix="C", numeric=10), entity_type="Character"),
+            ],
+        )
+
+        widget = CampaignExecutionEdit(execution)
+        assert widget.entry_widgets[0].entity_name_label.text() == UNKNOWN_NAME_TEXT
+
+    @patch("campaign_master.gui.widgets.executing.content_api")
+    def test_extraction_uses_names(self, mock_api, qapp, execution):
+        mock_api.retrieve_objects.return_value = []
+        from campaign_master.gui.widgets.executing import CampaignExecutionEdit
+
+        widget = CampaignExecutionEdit(execution)
+        widget._apply_entity_names({str(planning.ID(prefix="C", numeric=1)): "Grukk"})
+
+        mock_response = MagicMock()
+        mock_response.text = "Notes"
+        mock_service = MagicMock()
+        mock_service.is_enabled.return_value = True
+        mock_service.get_current_provider.return_value = MagicMock()
+        mock_service.complete.return_value = mock_response
+
+        with patch(
+            "campaign_master.gui.widgets.executing.AICompletionService.instance",
+            return_value=mock_service,
+        ), patch("campaign_master.gui.widgets.executing.build_entity_extraction_prompt") as mock_build:
+            widget._auto_extract_entity_notes()
+
+        names = [call.kwargs["entity_name"] for call in mock_build.call_args_list]
+        assert names == ["Grukk", str(planning.ID(prefix="L", numeric=2))]
