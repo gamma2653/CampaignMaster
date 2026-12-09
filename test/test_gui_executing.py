@@ -469,6 +469,34 @@ class TestEntityNames:
         widget = CampaignExecutionEdit(execution)
         assert widget.entry_widgets[0].entity_name_label.text() == "Hero"
 
+    @patch("campaign_master.gui.widgets.planning.content_api")
+    @patch("campaign_master.gui.widgets.executing.content_api")
+    def test_import_names_entries(self, mock_exec_api, mock_plan_api, qapp):
+        from campaign_master.gui.widgets.executing import UNKNOWN_NAME_TEXT, CampaignExecutionEdit
+
+        plan = _named_plan()
+        mock_exec_api.retrieve_objects.return_value = [plan]
+        mock_exec_api.retrieve_object.return_value = plan
+        mock_plan_api.generate_id.return_value = planning.ID(prefix="EX", numeric=0)
+
+        widget = CampaignExecutionEdit()
+        widget.import_content(
+            executing.CampaignExecution(
+                obj_id=planning.ID(prefix="EX", numeric=3),
+                campaign_plan_id=plan.obj_id,
+                entries=[
+                    executing.ExecutionEntry(entity_id=planning.ID(prefix="C", numeric=10), entity_type="Character"),
+                    executing.ExecutionEntry(entity_id=planning.ID(prefix="C", numeric=99), entity_type="Character"),
+                ],
+            )
+        )
+
+        assert [w.entity_name_label.text() for w in widget.entry_widgets] == ["Hero", UNKNOWN_NAME_TEXT]
+        assert [w.extraction_name() for w in widget.entry_widgets] == [
+            "Hero",
+            str(planning.ID(prefix="C", numeric=99)),
+        ]
+
     @patch("campaign_master.gui.widgets.executing.content_api")
     def test_changing_plan_renames_entries(self, mock_api, qapp):
         from campaign_master.gui.widgets.executing import UNKNOWN_NAME_TEXT, CampaignExecutionEdit
