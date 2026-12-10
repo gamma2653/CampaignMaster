@@ -79,6 +79,7 @@ def test_plan_update_creates_a_new_member(
     created_id = members[0]["obj_id"]
     assert created_id["prefix"] == prefix
     assert created_id["numeric"] > 0
+    assert members[0][field] == EDITED
     assert test_client.get(endpoint).json()[collection][0][field] == EDITED
     member_endpoint = f"{RESOURCE_CONFIGS[resource_name]['endpoint']}/{created_id['numeric']}"
     stored = test_client.get(member_endpoint)
@@ -86,20 +87,23 @@ def test_plan_update_creates_a_new_member(
     assert stored.json()[field] == EDITED
 
 
-def test_plan_update_gives_a_new_member_an_id_of_its_own_type(
+def test_plan_update_refuses_a_new_member_whose_placeholder_is_another_type(
     test_client: TestClient,
     create_test_resource: Callable,
 ):
+    # The forms give a new member a placeholder of its own type (P-000000 for a story point); one of another
+    # type is a malformed request and is refused like any other ID of another type, creating nothing.
     plan = create_test_resource("campaign_plan")
     endpoint = f"/api/campaign/campplan/{plan['obj_id']['numeric']}"
     new_point = dict(RESOURCE_CONFIGS["point"]["create_data"], obj_id={"prefix": "R", "numeric": 0})
 
     response = test_client.put(endpoint, json=_plan_update(plan, storypoints=[new_point]))
 
-    assert response.status_code == 200, response.text
-    created_id = response.json()["storypoints"][0]["obj_id"]
-    assert created_id["prefix"] == "P"
-    assert test_client.get(f"/api/campaign/p/{created_id['numeric']}").status_code == 200
+    assert response.status_code == 422, response.text
+    assert "storypoints[0].obj_id" in response.json()["detail"]
+    assert test_client.get("/api/campaign/p").json() == []
+    assert test_client.get("/api/campaign/r").json() == []
+    assert test_client.get(endpoint).json()["storypoints"] == []
 
 
 def test_plan_update_saves_a_story_points_new_objective(
@@ -214,32 +218,6 @@ def test_arc_update_creates_a_new_segment(test_client: TestClient, create_test_r
 
 
 PLACEHOLDER_POINT = {"prefix": "P", "numeric": 0}
-
-
-@pytest.mark.parametrize("resource_name, collection, field", PLAN_CONTENTS)
-def test_plan_update_creates_a_new_member(
-    test_client: TestClient,
-    create_test_resource: Callable,
-    resource_name: str,
-    collection: str,
-    field: str,
-):
-    # The plan form adds a member with the placeholder numeric 0. A rule used to be refused with a 500.
-    plan = create_test_resource("campaign_plan")
-    endpoint = f"/api/campaign/campplan/{plan['obj_id']['numeric']}"
-    prefix = RESOURCE_CONFIGS[resource_name]["prefix"]
-    new_member = dict(RESOURCE_CONFIGS[resource_name]["create_data"], obj_id={"prefix": prefix, "numeric": 0})
-
-    response = test_client.put(endpoint, json=_plan_update(plan, **{collection: [new_member]}))
-
-    assert response.status_code == 200, response.text
-    saved = response.json()[collection]
-    assert len(saved) == 1
-    assert saved[0]["obj_id"]["prefix"] == prefix
-    assert saved[0]["obj_id"]["numeric"] > 0
-    assert saved[0][field] == new_member[field]
-    member_endpoint = f"{RESOURCE_CONFIGS[resource_name]['endpoint']}/{saved[0]['obj_id']['numeric']}"
-    assert test_client.get(member_endpoint).json()[field] == new_member[field]
 
 
 def test_plan_update_refuses_a_member_whose_id_is_another_type(
