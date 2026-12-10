@@ -106,7 +106,7 @@ function createMockExecution(
 }
 
 function setupMocks(
-  plan: CampaignPlan | undefined = createMockPlan(),
+  plan: CampaignPlan = createMockPlan(),
   executions: CampaignExecution[] = [],
 ) {
   mockUseParams.mockReturnValue({ camp_id: '42' });
@@ -196,7 +196,13 @@ describe('CompletedStorypoints Route', () => {
   });
 
   it('says when the plan is not found', () => {
-    setupMocks(undefined);
+    // Passing undefined to setupMocks would fall back to its default plan,
+    // so override the plan hook directly.
+    mockUseCampaignPlanByID.mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      error: null,
+    });
     render(<CompletedStorypoints />);
     expect(screen.getByText('Campaign not found')).toBeInTheDocument();
   });
