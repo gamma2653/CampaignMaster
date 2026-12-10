@@ -69,8 +69,8 @@ class TestValidationErrors:
         }
 
         response = test_client.post("/api/campaign/p", json=point_data)
-        # This should either fail validation or cause a 500 error when parsing
-        assert response.status_code in [422, 500]
+        assert response.status_code == 422, response.text
+        assert "objective" in response.json()["detail"]
 
     def test_update_with_missing_obj_id(
         self,

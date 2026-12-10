@@ -66,6 +66,21 @@ def _require_existing_execution_references(
         _require_existing_references([entry.entity_id], f"entries[{i}].entity_id", proto_user_id, session=session)
 
 
+def _parse_id(data: object, field: str) -> planning.ID:
+    """
+    The ID a request gives as {prefix, numeric}, or a 422 naming the field.
+
+    Request models take references as plain dicts, so without this a missing key or a value of the
+    wrong type surfaced as a KeyError or TypeError and reached the client as a 500.
+    """
+    if not isinstance(data, dict) or "prefix" not in data or "numeric" not in data:
+        raise HTTPException(status_code=422, detail=f"{field}: must be an object with a prefix and a numeric")
+    try:
+        return planning.ID.model_validate(data)
+    except ValidationError as e:
+        raise HTTPException(status_code=422, detail=f"{field}: {e}")
+
+
 # Pydantic models for API request/response
 class PointCreate(BaseModel):
     name: str
@@ -146,12 +161,7 @@ def create_point(point_data: PointCreate, user: AuthUser = Depends(get_authentic
             )
 
             # Create objective ID if provided
-            objective_id = None
-            if point_data.objective:
-                objective_id = planning.ID(
-                    prefix=point_data.objective["prefix"],
-                    numeric=point_data.objective["numeric"],
-                )
+            objective_id = _parse_id(point_data.objective, "objective") if point_data.objective else None
 
             # Create Point object
             new_point = planning.Point(
@@ -205,12 +215,7 @@ def update_point(numeric: int, point_data: PointUpdate, user: AuthUser = Depends
             raise HTTPException(status_code=404, detail="Point not found")
 
         # Create objective ID if provided
-        objective_id = None
-        if point_data.objective:
-            objective_id = planning.ID(
-                prefix=point_data.objective["prefix"],
-                numeric=point_data.objective["numeric"],
-            )
+        objective_id = _parse_id(point_data.objective, "objective") if point_data.objective else None
 
         # Create updated Point object
         updated_point = planning.Point(
@@ -280,18 +285,6 @@ def list_objectives(user: AuthUser = Depends(get_authenticated_user)):
         ]
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-
-
-@router.get("/id_service")
-def id_service(id_type: str = "misc", service: str | None = None):
-    """
-    Simple ID service endpoint that returns a new unique ID.
-    """
-    if not service:
-        service = "planning"
-
-    # Determine prefix based on id_type
-    # Implementation pending
 
 
 # ============== Rule CRUD ==============
@@ -483,7 +476,7 @@ def create_objective(obj_data: ObjectiveCreate, user: AuthUser = Depends(get_aut
             new_id = content_api_functions.generate_id(
                 prefix="O", proto_user_id=proto_user_id, session=session, auto_commit=False
             )
-            prereqs = [planning.ID(prefix=p["prefix"], numeric=p["numeric"]) for p in obj_data.prerequisites]
+            prereqs = [_parse_id(p, f"prerequisites[{i}]") for i, p in enumerate(obj_data.prerequisites)]
             new_obj = planning.Objective(
                 obj_id=new_id,  # type: ignore[arg-type]
                 description=obj_data.description,
@@ -516,7 +509,7 @@ def update_objective(numeric: int, obj_data: ObjectiveUpdate, user: AuthUser = D
         existing = content_api_functions.retrieve_object(obj_id=obj_id, proto_user_id=proto_user_id)
         if not existing:
             raise HTTPException(status_code=404, detail="Objective not found")
-        prereqs = [planning.ID(prefix=p["prefix"], numeric=p["numeric"]) for p in obj_data.prerequisites]
+        prereqs = [_parse_id(p, f"prerequisites[{i}]") for i, p in enumerate(obj_data.prerequisites)]
         updated = planning.Objective(
             obj_id=obj_id,  # type: ignore[arg-type]
             description=obj_data.description,
@@ -631,8 +624,8 @@ def create_segment(seg_data: SegmentCreate, user: AuthUser = Depends(get_authent
             new_id = content_api_functions.generate_id(
                 prefix="S", proto_user_id=proto_user_id, session=session, auto_commit=False
             )
-            start_id = planning.ID(prefix=seg_data.start["prefix"], numeric=seg_data.start["numeric"])
-            end_id = planning.ID(prefix=seg_data.end["prefix"], numeric=seg_data.end["numeric"])
+            start_id = _parse_id(seg_data.start, "start")
+            end_id = _parse_id(seg_data.end, "end")
             new_seg = planning.Segment(
                 obj_id=new_id,  # type: ignore[arg-type]
                 name=seg_data.name,
@@ -670,8 +663,8 @@ def update_segment(numeric: int, seg_data: SegmentUpdate, user: AuthUser = Depen
         existing = content_api_functions.retrieve_object(obj_id=seg_id, proto_user_id=proto_user_id)
         if not existing:
             raise HTTPException(status_code=404, detail="Segment not found")
-        start_id = planning.ID(prefix=seg_data.start["prefix"], numeric=seg_data.start["numeric"])
-        end_id = planning.ID(prefix=seg_data.end["prefix"], numeric=seg_data.end["numeric"])
+        start_id = _parse_id(seg_data.start, "start")
+        end_id = _parse_id(seg_data.end, "end")
         updated = planning.Segment(
             obj_id=seg_id,  # type: ignore[arg-type]
             name=seg_data.name,
@@ -807,9 +800,9 @@ def create_arc(arc_data: ArcCreate, user: AuthUser = Depends(get_authenticated_u
             # Convert segment dicts to Segment objects
             segments = []
             for i, seg_dict in enumerate(arc_data.segments):
-                seg_id = planning.ID(prefix=seg_dict["obj_id"]["prefix"], numeric=seg_dict["obj_id"]["numeric"])
-                start_id = planning.ID(prefix=seg_dict["start"]["prefix"], numeric=seg_dict["start"]["numeric"])
-                end_id = planning.ID(prefix=seg_dict["end"]["prefix"], numeric=seg_dict["end"]["numeric"])
+                seg_id = _parse_id(seg_dict.get("obj_id"), f"segments[{i}].obj_id")
+                start_id = _parse_id(seg_dict.get("start"), f"segments[{i}].start")
+                end_id = _parse_id(seg_dict.get("end"), f"segments[{i}].end")
                 _require_existing_references([start_id], f"segments[{i}].start", proto_user_id, session=session)
                 _require_existing_references([end_id], f"segments[{i}].end", proto_user_id, session=session)
                 segments.append(
@@ -865,9 +858,9 @@ def update_arc(numeric: int, arc_data: ArcUpdate, user: AuthUser = Depends(get_a
             raise HTTPException(status_code=404, detail="Arc not found")
         segments = []
         for i, seg_dict in enumerate(arc_data.segments):
-            seg_id = planning.ID(prefix=seg_dict["obj_id"]["prefix"], numeric=seg_dict["obj_id"]["numeric"])
-            start_id = planning.ID(prefix=seg_dict["start"]["prefix"], numeric=seg_dict["start"]["numeric"])
-            end_id = planning.ID(prefix=seg_dict["end"]["prefix"], numeric=seg_dict["end"]["numeric"])
+            seg_id = _parse_id(seg_dict.get("obj_id"), f"segments[{i}].obj_id")
+            start_id = _parse_id(seg_dict.get("start"), f"segments[{i}].start")
+            end_id = _parse_id(seg_dict.get("end"), f"segments[{i}].end")
             _require_existing_references([start_id], f"segments[{i}].start", proto_user_id)
             _require_existing_references([end_id], f"segments[{i}].end", proto_user_id)
             segments.append(
@@ -1164,8 +1157,8 @@ def create_character(char_data: CharacterCreate, user: AuthUser = Depends(get_au
             new_id = content_api_functions.generate_id(
                 prefix="C", proto_user_id=proto_user_id, session=session, auto_commit=False
             )
-            storylines = [planning.ID(prefix=s["prefix"], numeric=s["numeric"]) for s in char_data.storylines]
-            inventory = [planning.ID(prefix=i["prefix"], numeric=i["numeric"]) for i in char_data.inventory]
+            storylines = [_parse_id(s, f"storylines[{n}]") for n, s in enumerate(char_data.storylines)]
+            inventory = [_parse_id(i, f"inventory[{n}]") for n, i in enumerate(char_data.inventory)]
             new_char = planning.Character(
                 obj_id=new_id,  # type: ignore[arg-type]
                 name=char_data.name,
@@ -1211,8 +1204,8 @@ def update_character(numeric: int, char_data: CharacterUpdate, user: AuthUser = 
         existing = content_api_functions.retrieve_object(obj_id=char_id, proto_user_id=proto_user_id)
         if not existing:
             raise HTTPException(status_code=404, detail="Character not found")
-        storylines = [planning.ID(prefix=s["prefix"], numeric=s["numeric"]) for s in char_data.storylines]
-        inventory = [planning.ID(prefix=i["prefix"], numeric=i["numeric"]) for i in char_data.inventory]
+        storylines = [_parse_id(s, f"storylines[{n}]") for n, s in enumerate(char_data.storylines)]
+        inventory = [_parse_id(i, f"inventory[{n}]") for n, i in enumerate(char_data.inventory)]
         updated = planning.Character(
             obj_id=char_id,  # type: ignore[arg-type]
             name=char_data.name,
@@ -1343,7 +1336,9 @@ def create_location(loc_data: LocationCreate, user: AuthUser = Depends(get_authe
             new_id = content_api_functions.generate_id(
                 prefix="L", proto_user_id=proto_user_id, session=session, auto_commit=False
             )
-            neighbors = [planning.ID(prefix=n["prefix"], numeric=n["numeric"]) for n in loc_data.neighboring_locations]
+            neighbors = [
+                _parse_id(n, f"neighboring_locations[{i}]") for i, n in enumerate(loc_data.neighboring_locations)
+            ]
             new_loc = planning.Location(
                 obj_id=new_id,  # type: ignore[arg-type]
                 name=loc_data.name,
@@ -1383,7 +1378,9 @@ def update_location(numeric: int, loc_data: LocationUpdate, user: AuthUser = Dep
         existing = content_api_functions.retrieve_object(obj_id=loc_id, proto_user_id=proto_user_id)
         if not existing:
             raise HTTPException(status_code=404, detail="Location not found")
-        neighbors = [planning.ID(prefix=n["prefix"], numeric=n["numeric"]) for n in loc_data.neighboring_locations]
+        neighbors = [
+            _parse_id(n, f"neighboring_locations[{i}]") for i, n in enumerate(loc_data.neighboring_locations)
+        ]
         updated = planning.Location(
             obj_id=loc_id,  # type: ignore[arg-type]
             name=loc_data.name,
@@ -1904,7 +1901,8 @@ def delete_agent_config(numeric: int, user: AuthUser = Depends(get_authenticated
 class ExecutionEntryData(BaseModel):
     entity_id: dict  # {prefix, numeric}
     entity_type: str = ""
-    status: str = "not_encountered"
+    # Typed, so an unknown status is a 422 rather than a ValueError (500) when the entry is built.
+    status: executing.ExecutionStatus = executing.ExecutionStatus.NOT_ENCOUNTERED
     raw_notes: str = ""
     refined_notes: str = ""
 
@@ -1915,7 +1913,7 @@ class ExecutionCreate(BaseModel):
     session_date: str = ""
     raw_session_notes: str = ""
     refined_session_notes: str = ""
-    refinement_mode: str = "narrative"
+    refinement_mode: executing.RefinementMode = executing.RefinementMode.NARRATIVE
     entries: list[ExecutionEntryData] = []
 
 
@@ -1926,7 +1924,7 @@ class ExecutionUpdate(BaseModel):
     session_date: str = ""
     raw_session_notes: str = ""
     refined_session_notes: str = ""
-    refinement_mode: str = "narrative"
+    refinement_mode: executing.RefinementMode = executing.RefinementMode.NARRATIVE
     entries: list[ExecutionEntryData] = []
 
 
@@ -1971,13 +1969,13 @@ def _parse_entries(entries_data: list[ExecutionEntryData]) -> list[executing.Exe
     """Parse entry data dicts into ExecutionEntry models."""
     return [
         executing.ExecutionEntry(
-            entity_id=planning.ID(prefix=e.entity_id["prefix"], numeric=e.entity_id["numeric"]),
+            entity_id=_parse_id(e.entity_id, f"entries[{i}].entity_id"),
             entity_type=e.entity_type,
-            status=executing.ExecutionStatus(e.status),
+            status=e.status,
             raw_notes=e.raw_notes,
             refined_notes=e.refined_notes,
         )
-        for e in entries_data
+        for i, e in enumerate(entries_data)
     ]
 
 
@@ -2021,10 +2019,7 @@ def create_execution(ex_data: ExecutionCreate, user: AuthUser = Depends(get_auth
             new_id = content_api_functions.generate_id(
                 prefix="EX", proto_user_id=proto_user_id, session=session, auto_commit=False
             )
-            plan_id = planning.ID(
-                prefix=ex_data.campaign_plan_id["prefix"],
-                numeric=ex_data.campaign_plan_id["numeric"],
-            )
+            plan_id = _parse_id(ex_data.campaign_plan_id, "campaign_plan_id")
             entries = _parse_entries(ex_data.entries)
             _require_existing_execution_references(plan_id, entries, proto_user_id, session=session)
             new_ex = executing.CampaignExecution(
@@ -2058,10 +2053,7 @@ def update_execution(numeric: int, ex_data: ExecutionUpdate, user: AuthUser = De
         if not existing:
             raise HTTPException(status_code=404, detail="Execution not found")
 
-        plan_id = planning.ID(
-            prefix=ex_data.campaign_plan_id["prefix"],
-            numeric=ex_data.campaign_plan_id["numeric"],
-        )
+        plan_id = _parse_id(ex_data.campaign_plan_id, "campaign_plan_id")
         entries = _parse_entries(ex_data.entries)
         _require_existing_execution_references(
             plan_id, entries, proto_user_id, stored=cast(executing.CampaignExecution, existing)

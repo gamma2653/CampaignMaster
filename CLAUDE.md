@@ -155,7 +155,7 @@ All business objects inherit from `planning.Object`:
 - **Providers**: `ai/providers/` contains `AnthropicProvider`, `OpenAIProvider`, `OllamaProvider` (all extend `BaseProvider`)
 - **Registry**: `PROVIDER_REGISTRY` dict and `get_provider(provider_type, api_key, base_url, model)` factory function in `ai/providers/__init__.py`
 - **GUI Service**: `AICompletionService` in `ai/service.py` — singleton, lazy-imported to avoid PySide6 dependency in web mode
-- **Web Endpoints**: `web/ai_api.py` exposes AI completion endpoints for the web frontend — stateless, provider credentials are passed in every request body
+- **Web Endpoints**: `web/ai_api.py` exposes AI completion endpoints for the web frontend — stateless, provider credentials are passed in every request body. Like the rest of `/api`, they require the Bearer token (an `api_key` of `$NAME` is read from the server's environment)
 - **Configuration**: `AgentConfig` objects stored in DB provide per-user provider settings
 
 ### Web Authentication
@@ -169,7 +169,8 @@ All business objects inherit from `planning.Object`:
 
 - `web/storage.py` provides `LocalStorage` and `S3Storage` backends
 - Factory function `get_storage()` selects backend based on config
-- Profile pictures stored in `uploads/profile_pictures/`
+- Profile pictures stored in `uploads/profile_pictures/`; a picture's extension comes from its checked content type, never from the uploaded file name
+- Local files are only read, written or deleted inside the upload directory (`resolve_upload_path`); each backend's `key_from_url` turns a saved picture's URL back into its key
 - S3 configurable via `CM_s3_*` environment variables
 
 ## Frontend Architecture (Web Mode)
@@ -280,7 +281,7 @@ class Character(Object):
 
 ### `from_pydantic` Idempotency
 
-Every SQLAlchemy `from_pydantic` first checks if the object already exists before inserting. This makes it safe to call multiple times and simplifies upsert-style flows. `to_pydantic()` requires an explicit `session` because `obj_id()` on `ObjectBase` performs a manual `select(ObjectID)` query rather than relying on SQLAlchemy lazy-loading.
+Every SQLAlchemy `from_pydantic` first checks if the object already exists before inserting. This makes it safe to call multiple times and simplifies upsert-style flows. Because it returns a stored object unchanged, an object that embeds others (`Arc.segments`, a `CampaignPlan`'s contents) updates them with `_upsert` in its `update_from_pydantic`, so an edit made inside the embedding object is saved. `to_pydantic()` requires an explicit `session` because `obj_id()` on `ObjectBase` performs a manual `select(ObjectID)` query rather than relying on SQLAlchemy lazy-loading.
 
 ### Session Management
 

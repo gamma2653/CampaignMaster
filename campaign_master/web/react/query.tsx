@@ -61,6 +61,19 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers;
 }
 
+// The server's reason for a failed request (FastAPI's "detail"), or the fallback.
+async function errorDetail(
+  response: Response,
+  fallback: string,
+): Promise<string> {
+  const body: unknown = await response.json().catch(() => null);
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const { detail } = body as { detail: unknown };
+    if (typeof detail === 'string') return detail;
+  }
+  return fallback;
+}
+
 const generateShallowQueries = <IDType extends AnyID, RetType extends Object>(
   prefixes: string[],
 ) => {
@@ -361,7 +374,8 @@ const useRefineNotes = () => {
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(data),
       });
-      if (!response.ok) throw new Error('Refinement failed');
+      if (!response.ok)
+        throw new Error(await errorDetail(response, 'Refinement failed'));
       return await response.json();
     },
   });
@@ -384,7 +398,8 @@ const useExtractEntityNotes = () => {
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(data),
       });
-      if (!response.ok) throw new Error('Extraction failed');
+      if (!response.ok)
+        throw new Error(await errorDetail(response, 'Extraction failed'));
       return await response.json();
     },
   });

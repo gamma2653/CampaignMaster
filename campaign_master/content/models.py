@@ -246,6 +246,34 @@ def _resolve_reference(
     return session.execute(select(model).where(model.id == db_obj_id.id)).scalars().first()
 
 
+def _upsert(
+    model: type[_Referenced],
+    obj: "planning.Object",
+    proto_user_id: int,
+    session: Session,
+) -> _Referenced:
+    """
+    The row for an object embedded in another (an arc's segments, a plan's contents), brought up to date.
+
+    from_pydantic returns a stored object as it is, so an edit made to it inside the object that embeds
+    it would be lost. A stored object is updated from `obj` instead; a new one is created.
+    """
+    from . import api as content_api
+
+    db_obj_id = content_api._retrieve_id(
+        prefix=obj.obj_id.prefix,
+        numeric=obj.obj_id.numeric,
+        proto_user_id=proto_user_id,
+        session=session,
+    )
+    if db_obj_id is not None:
+        existing = session.execute(select(model).where(model.id == db_obj_id.id)).scalars().first()
+        if existing is not None:
+            existing.update_from_pydantic(obj, session=session)  # type: ignore[attr-defined]
+            return existing
+    return model.from_pydantic(obj, proto_user_id, session=session)
+
+
 class RuleComponent(Base):
     __tablename__ = "rule_component"
     """
@@ -639,11 +667,13 @@ class Arc(ObjectBase):
         return perform(session)
 
     def update_from_pydantic(self, obj: "planning.Arc", session: Session) -> None:
-        """Update this Arc's fields from a Pydantic Arc model."""
+        """Update this Arc's fields, and its embedded segments, from a Pydantic Arc model."""
+        proto_user_id = self.obj_id(session=session).proto_user_id
         self.name = obj.name
         self.description = obj.description
-        # Note: Updating segments is complex as they are related objects
-        # For simplicity, we only update scalar fields here
+        # Each listed segment is brought up to date, or created when new. A segment no longer listed
+        # leaves the arc but is kept: segments are objects of their own (/api/campaign/s).
+        self.segments = [_upsert(Segment, seg, proto_user_id, session) for seg in obj.segments]
 
 
 class ArcToCampaign(Base):
@@ -1160,40 +1190,22 @@ class CampaignPlan(ObjectBase):
         self.rules.clear()
         self.objectives.clear()
 
-        # Repopulate storypoints
+        # Repopulate. Contents already stored are brought up to date from the plan, so an edit made in
+        # the plan's form is saved (from_pydantic alone would keep the stored version); new ones are created.
         for point in obj.storypoints:
-            point_obj = Point.from_pydantic(point, proto_user_id, session=session)
-            self.storypoints.append(point_obj)
-
-        # Repopulate storyline
+            self.storypoints.append(_upsert(Point, point, proto_user_id, session))
         for arc in obj.storyline:
-            arc_obj = Arc.from_pydantic(arc, proto_user_id, session=session)
-            self.storyline.append(arc_obj)
-
-        # Repopulate characters
+            self.storyline.append(_upsert(Arc, arc, proto_user_id, session))
         for char in obj.characters:
-            char_obj = Character.from_pydantic(char, proto_user_id, session=session)
-            self.characters.append(char_obj)
-
-        # Repopulate locations
+            self.characters.append(_upsert(Character, char, proto_user_id, session))
         for loc in obj.locations:
-            loc_obj = Location.from_pydantic(loc, proto_user_id, session=session)
-            self.locations.append(loc_obj)
-
-        # Repopulate items
+            self.locations.append(_upsert(Location, loc, proto_user_id, session))
         for item in obj.items:
-            item_obj = Item.from_pydantic(item, proto_user_id, session=session)
-            self.items.append(item_obj)
-
-        # Repopulate rules
+            self.items.append(_upsert(Item, item, proto_user_id, session))
         for rule in obj.rules:
-            rule_obj = Rule.from_pydantic(rule, proto_user_id, session=session)
-            self.rules.append(rule_obj)
-
-        # Repopulate objectives
+            self.rules.append(_upsert(Rule, rule, proto_user_id, session))
         for objective in obj.objectives:
-            obj_db = Objective.from_pydantic(objective, proto_user_id, session=session)
-            self.objectives.append(obj_db)
+            self.objectives.append(_upsert(Objective, objective, proto_user_id, session))
 
     @classmethod
     def from_pydantic(cls, obj: "planning.CampaignPlan", proto_user_id: int = 0, session: Session | None = None) -> "Self":  # type: ignore[override]
