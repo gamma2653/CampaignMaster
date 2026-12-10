@@ -35,7 +35,7 @@ class TestEntityDisplayName:
         assert name.endswith("...")
 
     def test_shortening_counts_characters(self):
-        smile = "\U0001F642"
+        smile = "\U0001f642"
         character = planning.Character(obj_id=_id("C", 3), name=smile * 70)
         assert executing.entity_display_name(character) == smile * (executing.DISPLAY_NAME_MAX - 3) + "..."
 
