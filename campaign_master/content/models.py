@@ -288,14 +288,6 @@ def _upsert(
         )
         obj = obj.model_copy()
         obj.obj_id = db_obj_id.to_pydantic()
-    else:
-        new_id = content_api._generate_id(
-            prefix=model.__pydantic_model__._default_prefix,
-            proto_user_id=proto_user_id,
-            session=session,
-        )
-        obj = obj.model_copy()
-        obj.obj_id = new_id.to_pydantic()
     return model.from_pydantic(obj, proto_user_id, session=session)
 
 
