@@ -10,6 +10,11 @@ import {
   useAgentConfig,
 } from '../../../query';
 import { PREFIXES, PREFIX_TO_NAME } from '../../../schemas';
+import {
+  idKey,
+  planEntityNames,
+  UNKNOWN_NAME_HINT,
+} from '../../../entityNames';
 import type {
   CampaignExecution,
   ExecutionEntry,
@@ -63,6 +68,14 @@ function RouteComponent() {
   const [entries, setEntries] = useState<ExecutionEntry[]>([]);
 
   const ex = execution as CampaignExecution | undefined;
+
+  // Entries store only IDs; their names come from the linked plan.
+  const linkedPlan = ((plans ?? []) as CampaignPlan[]).find(
+    (p) =>
+      p.obj_id.prefix === campaignPlanId.prefix &&
+      p.obj_id.numeric === campaignPlanId.numeric,
+  );
+  const entityNames = planEntityNames(linkedPlan);
 
   useEffect(() => {
     if (ex) {
@@ -182,7 +195,8 @@ function RouteComponent() {
 
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
-      const entityName = `${entry.entity_id.prefix}-${entry.entity_id.numeric}`;
+      const entityName =
+        entityNames.get(idKey(entry.entity_id)) ?? idKey(entry.entity_id);
       extractEntityMutation.mutate(
         {
           raw_session_notes: rawSessionNotes,
@@ -410,7 +424,17 @@ function RouteComponent() {
                       ] ||
                       entry.entity_id.prefix}
                   </span>
-                  <span className="font-mono text-sm">
+                  <span className="font-medium">
+                    {entityNames.get(idKey(entry.entity_id)) ?? (
+                      <span
+                        className="text-gray-500 italic"
+                        title={UNKNOWN_NAME_HINT}
+                      >
+                        Name unknown
+                      </span>
+                    )}
+                  </span>
+                  <span className="font-mono text-sm text-gray-400">
                     {entry.entity_id.prefix}-{entry.entity_id.numeric}
                   </span>
                   <select

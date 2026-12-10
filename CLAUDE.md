@@ -133,7 +133,7 @@ All business objects inherit from `planning.Object`:
 
 **Exception:** `Arc.segments` embeds `Segment` objects directly (`list[Segment]`). This is the only intentional deviation from the ID-reference pattern.
 
-**`ExecutionEntry`** is a plain `BaseModel` (not `Object`, no ID) stored within `CampaignExecution.entries`. It holds an `entity_id: ID`, `entity_type`, `status: ExecutionStatus` enum, and raw/refined notes.
+**`ExecutionEntry`** is a plain `BaseModel` (not `Object`, no ID) stored within `CampaignExecution.entries`. It holds an `entity_id: ID`, `entity_type`, `status: ExecutionStatus` enum, and raw/refined notes. Entries store no name: the name shown for an entry, and given to the AI's entity extraction, is looked up in the linked plan (`executing.entity_display_name` / `plan_entity_names` in Python, `web/react/entityNames.ts` in the web app).
 
 ### Session Management
 

@@ -17,6 +17,8 @@ from ..themes import ThemedWidget
 from .ai_widgets import AITextEdit
 from .planning import CollapsibleSection, IDDisplay, IDSelect
 
+UNKNOWN_NAME_TEXT = "(name unknown)"
+
 
 class ExecutionEntryEdit(QtWidgets.QWidget):
     """Widget for editing a single ExecutionEntry."""
@@ -25,14 +27,21 @@ class ExecutionEntryEdit(QtWidgets.QWidget):
         self,
         entry: Optional[executing.ExecutionEntry] = None,
         parent=None,
+        entity_name: str = "",
     ):
         super().__init__(parent)
         self.entry = entry
+        self.entity_name = entity_name
         self.init_ui()
 
     def init_ui(self):
         layout = QtWidgets.QFormLayout()
         layout.setContentsMargins(4, 4, 4, 4)
+
+        # Entity name, looked up in the linked plan (read-only)
+        self.entity_name_label = QtWidgets.QLabel()
+        layout.addRow("Name:", self.entity_name_label)
+        self.set_entity_name(self.entity_name)
 
         # Entity ID display (read-only)
         self.entity_id_label = QtWidgets.QLineEdit(str(self.entry.entity_id) if self.entry else "")
@@ -86,6 +95,22 @@ class ExecutionEntryEdit(QtWidgets.QWidget):
             refined_notes=self.refined_notes.toPlainText(),
         )
 
+    def set_entity_name(self, name: str):
+        """Show the name the entity has in the linked plan ("" when it is not known)."""
+        self.entity_name = name
+        if name:
+            self.entity_name_label.setText(name)
+            self.entity_name_label.setToolTip("")
+        else:
+            self.entity_name_label.setText(UNKNOWN_NAME_TEXT)
+            self.entity_name_label.setToolTip(
+                "This entity is not in the linked campaign plan, or the plan could not be read."
+            )
+
+    def extraction_name(self) -> str:
+        """The name the AI is asked to look for: the entity's name, or its ID when that is unknown."""
+        return self.entity_name or self.entity_id_label.text()
+
 
 class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
     """
@@ -102,6 +127,7 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
         super().__init__(parent)
         self.execution = execution
         self.entry_widgets: list[ExecutionEntryEdit] = []
+        self._entity_names: dict[str, str] = {}
         self.init_ui()
 
     def init_ui(self):
@@ -134,6 +160,7 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
             index = self.plan_select.findData(plan_str)
             if index >= 0:
                 self.plan_select.setCurrentIndex(index)
+        self.plan_select.currentIndexChanged.connect(self._refresh_entity_names)
         meta_layout.addRow("Campaign Plan:", self.plan_select)
 
         metadata_group.setLayout(meta_layout)
@@ -211,7 +238,8 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
         self.entries_container.setLayout(self.entries_container_layout)
         self.entries_scroll.setWidget(self.entries_container)
 
-        # Load existing entries
+        # Load existing entries, named from the linked plan
+        self._entity_names = self._load_entity_names()
         if self.execution:
             for entry in self.execution.entries:
                 self._add_entry_widget(entry)
@@ -247,12 +275,35 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
 
     def _add_entry_widget(self, entry: executing.ExecutionEntry):
         """Add an entry editing widget."""
-        widget = ExecutionEntryEdit(entry)
+        widget = ExecutionEntryEdit(entry, entity_name=self._entity_names.get(str(entry.entity_id), ""))
         # Insert before the stretch
         count = self.entries_container_layout.count()
         insert_pos = max(0, count - 1)  # Before the stretch
         self.entries_container_layout.insertWidget(insert_pos, widget)
         self.entry_widgets.append(widget)
+
+    def _load_entity_names(self) -> dict[str, str]:
+        """Names of the selected plan's entities; empty when no plan is selected or it cannot be read."""
+        plan_id_str = self.plan_select.currentData()
+        if not plan_id_str:
+            return {}
+        try:
+            plan = content_api.retrieve_object(planning.ID.from_str(plan_id_str), proto_user_id=0)
+        except Exception:
+            return {}
+        if not isinstance(plan, planning.CampaignPlan):
+            return {}
+        return executing.plan_entity_names(plan)
+
+    def _apply_entity_names(self, names: dict[str, str]):
+        """Use these names for new entries and show them on the existing ones."""
+        self._entity_names = names
+        for widget in self.entry_widgets:
+            widget.set_entity_name(names.get(widget.entity_id_label.text(), ""))
+
+    def _refresh_entity_names(self):
+        """Re-read the names when another plan is selected."""
+        self._apply_entity_names(self._load_entity_names())
 
     def _populate_entries_from_plan(self):
         """Load entities from the linked campaign plan and create entry stubs."""
@@ -268,6 +319,8 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
             if not plan:
                 QtWidgets.QMessageBox.warning(self, "Not Found", "Campaign plan not found.")
                 return
+
+            self._apply_entity_names(executing.plan_entity_names(plan))
 
             # Collect existing entity IDs to avoid duplicates
             existing_ids = set()
@@ -335,7 +388,7 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
 
         for widget in self.entry_widgets:
             entry = widget.export_entry()
-            entity_name = str(entry.entity_id)
+            entity_name = widget.extraction_name()
             request = build_entity_extraction_prompt(
                 raw_session_notes=raw_notes,
                 entity_name=entity_name,
@@ -384,6 +437,8 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
         plan_index = self.plan_select.findData(plan_str)
         if plan_index >= 0:
             self.plan_select.setCurrentIndex(plan_index)
+
+        self._entity_names = self._load_entity_names()
 
         # Clear existing entry widgets
         for w in self.entry_widgets:

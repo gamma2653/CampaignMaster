@@ -1,7 +1,8 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import { PREFIXES } from '../../schemas';
+import { idKey, planEntityNames, UNKNOWN_NAME_HINT } from '../../entityNames';
 import type {
   CampaignExecution,
   CampaignPlan,
@@ -38,7 +39,9 @@ const mockUseParams = vi.fn();
 
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: () => {
-    const route = () => ({
+    // Keep the route's options (its component) so the real route can be rendered.
+    const route = (options: Record<string, unknown> = {}) => ({
+      ...options,
       useParams: mockUseParams,
     });
     route.useParams = mockUseParams;
@@ -88,6 +91,13 @@ function TestExecuteDetail() {
   });
 
   const ex = execution as CampaignExecution | undefined;
+
+  const linkedPlan = ((plans ?? []) as CampaignPlan[]).find(
+    (p) =>
+      p.obj_id.prefix === campaignPlanId.prefix &&
+      p.obj_id.numeric === campaignPlanId.numeric,
+  );
+  const entityNames = planEntityNames(linkedPlan);
 
   React.useEffect(() => {
     if (ex) {
@@ -194,6 +204,31 @@ function TestExecuteDetail() {
     addEntries(selectedPlan.rules, 'Rule');
 
     setEntries([...entries, ...newEntries]);
+  };
+
+  const handleAutoExtractNotes = () => {
+    const configs = (agentConfigs ?? []) as AgentConfig[];
+    const agent =
+      configs.find((c) => c.is_default && c.is_enabled) ?? configs[0];
+    if (!agent) {
+      alert('No AI agent configured.');
+      return;
+    }
+    for (const entry of entries) {
+      extractEntityMutation.mutate(
+        {
+          raw_session_notes: rawSessionNotes,
+          entity_name:
+            entityNames.get(idKey(entry.entity_id)) ?? idKey(entry.entity_id),
+          entity_type: entry.entity_type,
+          provider_type: agent.provider_type,
+          api_key: agent.api_key,
+          model: agent.model,
+          base_url: agent.base_url,
+        },
+        { onSuccess: () => {} },
+      );
+    }
   };
 
   const updateEntry = (
@@ -328,7 +363,7 @@ function TestExecuteDetail() {
         </button>
         <button
           type="button"
-          onClick={() => {}}
+          onClick={handleAutoExtractNotes}
           disabled={
             extractEntityMutation.isPending ||
             !rawSessionNotes ||
@@ -354,6 +389,9 @@ function TestExecuteDetail() {
               >
                 <span data-testid={`entry-type-${idx}`}>
                   {entry.entity_type || entry.entity_id.prefix}
+                </span>
+                <span data-testid={`entry-name-${idx}`}>
+                  {entityNames.get(idKey(entry.entity_id)) ?? 'Name unknown'}
                 </span>
                 <span data-testid={`entry-id-${idx}`}>
                   {entry.entity_id.prefix}-{entry.entity_id.numeric}
@@ -754,6 +792,137 @@ describe('ExecuteDetail Route', () => {
       expect(screen.getByText('Location')).toBeInTheDocument();
       expect(screen.getByText('C-10')).toBeInTheDocument();
       expect(screen.getByText('L-20')).toBeInTheDocument();
+      expect(screen.getByTestId('entry-name-0')).toHaveTextContent('Hero');
+      expect(screen.getByTestId('entry-name-1')).toHaveTextContent('Town');
+    });
+
+    const namedPlan = () =>
+      createMockPlan({
+        obj_id: { prefix: PREFIXES.CAMPAIGN_PLAN, numeric: 5 },
+        characters: [
+          {
+            obj_id: { prefix: 'C', numeric: 10 },
+            name: 'Hero',
+            role: 'PC',
+            backstory: '',
+            attributes: {},
+            skills: {},
+            storylines: [],
+            inventory: [],
+          },
+        ],
+        rules: [
+          {
+            obj_id: { prefix: 'R', numeric: 3 },
+            description: 'Flanking grants advantage\nMelee only',
+            effect: '',
+            components: [],
+          },
+        ],
+      });
+
+    const namedEntries: ExecutionEntry[] = [
+      {
+        entity_id: { prefix: 'C', numeric: 10 },
+        entity_type: 'Character',
+        status: 'not_encountered',
+        raw_notes: '',
+        refined_notes: '',
+      },
+      {
+        entity_id: { prefix: 'R', numeric: 3 },
+        entity_type: 'Rule',
+        status: 'not_encountered',
+        raw_notes: '',
+        refined_notes: '',
+      },
+      {
+        entity_id: { prefix: 'C', numeric: 99 },
+        entity_type: 'Character',
+        status: 'not_encountered',
+        raw_notes: '',
+        refined_notes: '',
+      },
+    ];
+
+    describe('real route', () => {
+      // The route module is imported after the mocks above exist, so that its
+      // createFileRoute call and Route.useParams reach them.
+      let RealExecuteDetail: React.ComponentType;
+
+      beforeAll(async () => {
+        const mod = await import('../../routes/campaign/execute/$camp_id');
+        RealExecuteDetail = (
+          mod.Route as unknown as { component: React.ComponentType }
+        ).component;
+      });
+
+      const linkedExecution = (entries: ExecutionEntry[]) =>
+        createMockExecution({
+          campaign_plan_id: { prefix: PREFIXES.CAMPAIGN_PLAN, numeric: 5 },
+          entries,
+        });
+
+      it('shows the names entities have in the linked plan', () => {
+        setupDefaultMocks(linkedExecution(namedEntries));
+        mockUseCampaignPlan.mockReturnValue({ data: [namedPlan()] });
+
+        render(<RealExecuteDetail />);
+        expect(screen.getByText('Hero')).toBeInTheDocument();
+        expect(
+          screen.getByText('Flanking grants advantage'),
+        ).toBeInTheDocument();
+        expect(screen.getAllByText('Name unknown')).toHaveLength(1);
+        expect(screen.getByText('Name unknown')).toHaveAttribute(
+          'title',
+          UNKNOWN_NAME_HINT,
+        );
+      });
+
+      it('names the entries Populate from Plan adds', () => {
+        setupDefaultMocks(linkedExecution([]));
+        mockUseCampaignPlan.mockReturnValue({ data: [namedPlan()] });
+
+        render(<RealExecuteDetail />);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Populate from Plan' }),
+        );
+
+        expect(screen.getByText('Hero')).toBeInTheDocument();
+        expect(
+          screen.getByText('Flanking grants advantage'),
+        ).toBeInTheDocument();
+        expect(screen.queryByText('Name unknown')).not.toBeInTheDocument();
+      });
+
+      it('forgets the names when the plan is unlinked', () => {
+        setupDefaultMocks(linkedExecution(namedEntries));
+        mockUseCampaignPlan.mockReturnValue({ data: [namedPlan()] });
+
+        render(<RealExecuteDetail />);
+        fireEvent.change(
+          screen.getByDisplayValue('Test Campaign (CampPlan-5)'),
+          { target: { value: `${PREFIXES.CAMPAIGN_PLAN}-0` } },
+        );
+
+        expect(screen.queryByText('Hero')).not.toBeInTheDocument();
+        expect(screen.getAllByText('Name unknown')).toHaveLength(3);
+      });
+
+      it('gives the AI each entity by name, or by ID when unnamed', () => {
+        setupDefaultMocks(linkedExecution(namedEntries));
+        mockUseCampaignPlan.mockReturnValue({ data: [namedPlan()] });
+        mockUseAgentConfig.mockReturnValue({ data: [createMockAgent()] });
+
+        render(<RealExecuteDetail />);
+        fireEvent.click(
+          screen.getByRole('button', { name: 'Auto-extract Entity Notes' }),
+        );
+
+        expect(
+          mockExtractMutate.mock.calls.map((call) => call[0].entity_name),
+        ).toEqual(['Hero', 'Flanking grants advantage', 'C-99']);
+      });
     });
   });
 
