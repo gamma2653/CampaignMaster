@@ -327,8 +327,6 @@ class TestSequentialIDsListOrder:
         results = response.json()
         assert len(results) == 5
 
-        # Extract numeric IDs and verify they are sequential
+        # Extract numeric IDs and verify they come back in ID order (content.api orders them; see _retrieve_ids)
         numerics = [r["obj_id"]["numeric"] for r in results]
-        assert numerics == [1, 2, 3, 4, 5] or numerics == sorted(
-            numerics
-        ), f"List should return IDs in order, got {numerics}"
+        assert numerics == [1, 2, 3, 4, 5], f"List should return IDs in order, got {numerics}"

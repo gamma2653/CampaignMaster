@@ -373,7 +373,7 @@ def public_function(
 
 ### Test Database Isolation
 
-`content/database.py` supports an engine registry with `"default"` and `"test"` keys. Use `configure_test_database()` to switch the active engine in tests, ensuring test operations don't touch the production database.
+`content/database.py` supports an engine registry with `"default"` and `"test"` keys. Use `configure_test_database()` to switch the active engine in tests, ensuring test operations don't touch the production database. `test/conftest.py` does this once for the whole run with an autouse, session-scoped `test_engine` fixture (in-memory SQLite, tables created), so no test reaches the real database even without `db_session`; `db_session` gives a test freshly created, empty tables.
 
 ### GUI Widget Generation
 

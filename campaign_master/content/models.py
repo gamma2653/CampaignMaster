@@ -1028,7 +1028,11 @@ class Location(ObjectBase):
     """
     name: Mapped[str] = mapped_column()
     description: Mapped[str] = mapped_column()
-    coords: Mapped[LocationCoord | None] = relationship("LocationCoord", uselist=False, backref="location")
+    # delete-orphan: coordinates cleared, or the location deleted, delete their row. Unlinked instead, the row's
+    # location_id (NOT NULL) would be set to NULL and the save would fail.
+    coords: Mapped[LocationCoord | None] = relationship(
+        "LocationCoord", uselist=False, backref="location", cascade="all, delete-orphan"
+    )
     neighboring_locations: Mapped[list["Location"]] = relationship(
         "Location",
         secondary="location_neighbors",

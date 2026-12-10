@@ -5,6 +5,8 @@ from typing import Callable
 import pytest
 from fastapi.testclient import TestClient
 
+from .conftest import RESOURCE_CONFIGS
+
 
 class TestPointObjectiveRelationship:
     """Tests for Point-Objective relationships."""
@@ -367,9 +369,12 @@ class TestObjectivePrerequisiteRelationship:
         response = test_client.post("/api/campaign/o", json=obj3_data)
         obj3 = response.json()
 
-        # Verify chain
-        assert len(obj3["prerequisites"]) == 1
-        assert obj3["prerequisites"][0]["numeric"] == obj2["obj_id"]["numeric"]
+        # Verify the chain, as stored
+        assert obj3["prerequisites"] == [obj2["obj_id"]]
+        stored2 = test_client.get(f"/api/campaign/o/{obj2['obj_id']['numeric']}").json()
+        stored3 = test_client.get(f"/api/campaign/o/{obj3['obj_id']['numeric']}").json()
+        assert stored2["prerequisites"] == [obj1["obj_id"]]
+        assert stored3["prerequisites"] == [obj2["obj_id"]]
 
 
 class TestLocationNeighborRelationship:
@@ -460,3 +465,84 @@ class TestLocationNeighborRelationship:
 
         assert loc2["obj_id"]["numeric"] in [n["numeric"] for n in loc1_result["neighboring_locations"]]
         assert loc1["obj_id"]["numeric"] in [n["numeric"] for n in loc2_result["neighboring_locations"]]
+
+
+PLACEHOLDER_POINT = {"prefix": "P", "numeric": 0}
+
+
+class TestRemovingReferences:
+    """An update that leaves a reference out removes it; the stored link is not kept."""
+
+    def test_point_objective_can_be_cleared(self, test_client: TestClient, create_test_resource: Callable):
+        objective = create_test_resource("objective")
+        point = create_test_resource("point", {"name": "Linked", "description": "", "objective": objective["obj_id"]})
+        endpoint = f"/api/campaign/p/{point['obj_id']['numeric']}"
+        assert point["objective"] == objective["obj_id"]
+
+        response = test_client.put(endpoint, json=dict(point, objective=None))
+
+        assert response.status_code == 200, response.text
+        assert response.json()["objective"] is None
+        assert test_client.get(endpoint).json()["objective"] is None
+
+    def test_segment_endpoints_can_be_unset(self, test_client: TestClient, create_test_resource: Callable):
+        first = create_test_resource("point")
+        second = create_test_resource("point")
+        segment = create_test_resource(
+            "segment", {"name": "Approach", "description": "", "start": first["obj_id"], "end": second["obj_id"]}
+        )
+        endpoint = f"/api/campaign/s/{segment['obj_id']['numeric']}"
+
+        response = test_client.put(endpoint, json=dict(segment, start=PLACEHOLDER_POINT, end=PLACEHOLDER_POINT))
+
+        assert response.status_code == 200, response.text
+        stored = test_client.get(endpoint).json()
+        assert stored["start"] == PLACEHOLDER_POINT
+        assert stored["end"] == PLACEHOLDER_POINT
+
+    def test_character_inventory_and_storylines_can_be_emptied(
+        self, test_client: TestClient, create_test_resource: Callable
+    ):
+        item = create_test_resource("item")
+        arc = create_test_resource("arc")
+        character = create_test_resource(
+            "character",
+            dict(RESOURCE_CONFIGS["character"]["create_data"], inventory=[item["obj_id"]], storylines=[arc["obj_id"]]),
+        )
+        endpoint = f"/api/campaign/c/{character['obj_id']['numeric']}"
+        assert character["inventory"] == [item["obj_id"]]
+        assert character["storylines"] == [arc["obj_id"]]
+
+        response = test_client.put(endpoint, json=dict(character, inventory=[], storylines=[]))
+
+        assert response.status_code == 200, response.text
+        stored = test_client.get(endpoint).json()
+        assert stored["inventory"] == []
+        assert stored["storylines"] == []
+
+    def test_objective_prerequisites_can_be_emptied(self, test_client: TestClient, create_test_resource: Callable):
+        prerequisite = create_test_resource("objective")
+        objective = create_test_resource(
+            "objective", {"description": "Later", "components": [], "prerequisites": [prerequisite["obj_id"]]}
+        )
+        endpoint = f"/api/campaign/o/{objective['obj_id']['numeric']}"
+        assert objective["prerequisites"] == [prerequisite["obj_id"]]
+
+        response = test_client.put(endpoint, json=dict(objective, prerequisites=[]))
+
+        assert response.status_code == 200, response.text
+        assert test_client.get(endpoint).json()["prerequisites"] == []
+
+    def test_location_neighbors_can_be_emptied(self, test_client: TestClient, create_test_resource: Callable):
+        neighbor = create_test_resource("location")
+        location = create_test_resource(
+            "location",
+            dict(RESOURCE_CONFIGS["location"]["create_data"], neighboring_locations=[neighbor["obj_id"]]),
+        )
+        endpoint = f"/api/campaign/l/{location['obj_id']['numeric']}"
+        assert location["neighboring_locations"] == [neighbor["obj_id"]]
+
+        response = test_client.put(endpoint, json=dict(location, neighboring_locations=[]))
+
+        assert response.status_code == 200, response.text
+        assert test_client.get(endpoint).json()["neighboring_locations"] == []
