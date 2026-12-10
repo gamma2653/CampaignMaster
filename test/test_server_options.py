@@ -131,8 +131,6 @@ def test_the_executable_falls_back_to_the_settings(entry_web, web_app, monkeypat
 
 
 def test_the_executable_prefers_its_flags(entry_web, web_app, monkeypatch, capsys):
-    (kwargs,) = _run_entry_web(
-        entry_web, web_app, monkeypatch, ["--host", "localhost", "--port", "8001", "--debug"]
-    )
+    (kwargs,) = _run_entry_web(entry_web, web_app, monkeypatch, ["--host", "localhost", "--port", "8001", "--debug"])
     assert kwargs == {"host": "localhost", "port": 8001, "debug": True}
     assert "http://localhost:8001" in capsys.readouterr().out
