@@ -60,7 +60,13 @@ describe('entityDisplayName', () => {
   });
 
   it('ends the first line at the Unicode separators Python knows', () => {
-    for (const sep of [' ', ' ', '\x1e', '\u0085']) {
+    const separators = [
+      String.fromCharCode(0x2028),
+      String.fromCharCode(0x2029),
+      '\x1e',
+      '\u0085',
+    ];
+    for (const sep of separators) {
       expect(entityDisplayName({ description: `Flanking${sep}Melee` })).toBe(
         'Flanking',
       );

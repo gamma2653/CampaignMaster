@@ -3,6 +3,15 @@ import type { AnyID, CampaignPlan } from './schemas';
 /** Longest name shown for an entity; longer ones are cut and end in "...". */
 export const DISPLAY_NAME_MAX = 60;
 
+/**
+ * U+2028 and U+2029, which Python's str.splitlines() also treats as line
+ * breaks. Built from their code points so this file holds neither character:
+ * written raw they end a JavaScript line, and so a regular expression.
+ */
+const UNICODE_LINE_SEPARATORS = new RegExp(
+  `[${String.fromCharCode(0x2028, 0x2029)}]`,
+);
+
 /** How an ID is written on screen and used as a key, e.g. `C-3`. */
 export const idKey = (id: AnyID): string => `${id.prefix}-${id.numeric}`;
 
@@ -19,11 +28,10 @@ export function entityDisplayName(entity: {
   for (const value of [entity.name, entity.title, entity.description]) {
     if (typeof value === 'string' && value.trim()) {
       // The line breaks Python's str.splitlines() knows, so both apps agree.
-      // Written as escapes: a raw U+2028/U+2029 ends a JavaScript line, and
-      // so would end the regular expression.
       const line = value
         .trim()
-        .split(/\r\n|[\n\r\v\f\x1c-\x1e\u0085  ]/)[0]
+        .split(/\r\n|[\n\r\v\f\x1c-\x1e\u0085]/)[0]
+        .split(UNICODE_LINE_SEPARATORS)[0]
         .trim();
       return line.length > DISPLAY_NAME_MAX
         ? `${line.slice(0, DISPLAY_NAME_MAX - 3).trimEnd()}...`
