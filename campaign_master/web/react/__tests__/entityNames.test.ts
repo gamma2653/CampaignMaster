@@ -59,6 +59,14 @@ describe('entityDisplayName', () => {
     );
   });
 
+  it('ends the first line at the Unicode separators Python knows', () => {
+    for (const sep of [' ', ' ', '\x1e', '\u0085']) {
+      expect(entityDisplayName({ description: `Flanking${sep}Melee` })).toBe(
+        'Flanking',
+      );
+    }
+  });
+
   it('shortens a long description', () => {
     const name = entityDisplayName({ description: 'x'.repeat(100) });
     expect(name).toHaveLength(DISPLAY_NAME_MAX);

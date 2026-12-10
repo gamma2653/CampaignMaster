@@ -19,9 +19,11 @@ export function entityDisplayName(entity: {
   for (const value of [entity.name, entity.title, entity.description]) {
     if (typeof value === 'string' && value.trim()) {
       // The line breaks Python's str.splitlines() knows, so both apps agree.
+      // Written as escapes: a raw U+2028/U+2029 ends a JavaScript line, and
+      // so would end the regular expression.
       const line = value
         .trim()
-        .split(/\r\n|[\n\r\v\f\u0085  ]/)[0]
+        .split(/\r\n|[\n\r\v\f\x1c-\x1e\u0085  ]/)[0]
         .trim();
       return line.length > DISPLAY_NAME_MAX
         ? `${line.slice(0, DISPLAY_NAME_MAX - 3).trimEnd()}...`
