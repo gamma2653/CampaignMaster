@@ -53,6 +53,55 @@ def test_plan_update_saves_an_edit_to_its_contents(
     assert test_client.get(member_endpoint).json()[field] == EDITED
 
 
+@pytest.mark.parametrize("resource_name, collection, field", PLAN_CONTENTS)
+def test_plan_update_creates_a_new_member(
+    test_client: TestClient,
+    create_test_resource: Callable,
+    resource_name: str,
+    collection: str,
+    field: str,
+):
+    """A member added in the plan's form (a placeholder ID, numeric 0) is created, rules included."""
+    prefix = RESOURCE_CONFIGS[resource_name]["prefix"]
+    plan = create_test_resource("campaign_plan")
+    endpoint = f"/api/campaign/campplan/{plan['obj_id']['numeric']}"
+    new_member = dict(
+        RESOURCE_CONFIGS[resource_name]["create_data"],
+        obj_id={"prefix": prefix, "numeric": 0},
+        **{field: EDITED},
+    )
+
+    response = test_client.put(endpoint, json=_plan_update(plan, **{collection: [new_member]}))
+
+    assert response.status_code == 200, response.text
+    members = response.json()[collection]
+    assert len(members) == 1
+    created_id = members[0]["obj_id"]
+    assert created_id["prefix"] == prefix
+    assert created_id["numeric"] > 0
+    assert test_client.get(endpoint).json()[collection][0][field] == EDITED
+    member_endpoint = f"{RESOURCE_CONFIGS[resource_name]['endpoint']}/{created_id['numeric']}"
+    stored = test_client.get(member_endpoint)
+    assert stored.status_code == 200, stored.text
+    assert stored.json()[field] == EDITED
+
+
+def test_plan_update_gives_a_new_member_an_id_of_its_own_type(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    plan = create_test_resource("campaign_plan")
+    endpoint = f"/api/campaign/campplan/{plan['obj_id']['numeric']}"
+    new_point = dict(RESOURCE_CONFIGS["point"]["create_data"], obj_id={"prefix": "R", "numeric": 0})
+
+    response = test_client.put(endpoint, json=_plan_update(plan, storypoints=[new_point]))
+
+    assert response.status_code == 200, response.text
+    created_id = response.json()["storypoints"][0]["obj_id"]
+    assert created_id["prefix"] == "P"
+    assert test_client.get(f"/api/campaign/p/{created_id['numeric']}").status_code == 200
+
+
 def test_plan_update_saves_a_story_points_new_objective(
     test_client: TestClient,
     create_test_resource: Callable,

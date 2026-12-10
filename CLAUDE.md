@@ -281,7 +281,7 @@ class Character(Object):
 
 ### `from_pydantic` Idempotency
 
-Every SQLAlchemy `from_pydantic` first checks if the object already exists before inserting. This makes it safe to call multiple times and simplifies upsert-style flows. Because it returns a stored object unchanged, an object that embeds others (`Arc.segments`, a `CampaignPlan`'s contents) updates them with `_upsert` in its `update_from_pydantic`, so an edit made inside the embedding object is saved. `to_pydantic()` requires an explicit `session` because `obj_id()` on `ObjectBase` performs a manual `select(ObjectID)` query rather than relying on SQLAlchemy lazy-loading.
+Every SQLAlchemy `from_pydantic` first checks if the object already exists before inserting. This makes it safe to call multiple times and simplifies upsert-style flows. Because it returns a stored object unchanged, an object that embeds others (`Arc.segments`, a `CampaignPlan`'s contents) updates them with `_upsert` in its `update_from_pydantic`, so an edit made inside the embedding object is saved. A new member (a placeholder ID such as `R-000000`) is first given a fresh ID of its model's own type by `_upsert`, because not every `from_pydantic` generates a missing ID (`Rule.from_pydantic` refuses one). `to_pydantic()` requires an explicit `session` because `obj_id()` on `ObjectBase` performs a manual `select(ObjectID)` query rather than relying on SQLAlchemy lazy-loading.
 
 ### Session Management
 

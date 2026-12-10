@@ -258,6 +258,10 @@ def _upsert(
     from_pydantic returns a stored object as it is, so an edit made to it inside the object that embeds
     it would be lost. A stored object is updated from `obj` instead; a new one is created.
 
+    A new object (a placeholder ID such as R-000000, as the web forms' "Add" buttons make, or an ID no
+    longer stored) is first given a fresh ID of the model's own type. Not every from_pydantic generates a
+    missing ID (Rule's refuses one), and an ID of another type's prefix would leave the object unreachable.
+
     Raises ValueError for an ID of another type: the row would share that object's ObjectID.
     """
     from . import api as content_api
@@ -284,6 +288,14 @@ def _upsert(
         )
         obj = obj.model_copy()
         obj.obj_id = db_obj_id.to_pydantic()
+    else:
+        new_id = content_api._generate_id(
+            prefix=model.__pydantic_model__._default_prefix,
+            proto_user_id=proto_user_id,
+            session=session,
+        )
+        obj = obj.model_copy()
+        obj.obj_id = new_id.to_pydantic()
     return model.from_pydantic(obj, proto_user_id, session=session)
 
 
