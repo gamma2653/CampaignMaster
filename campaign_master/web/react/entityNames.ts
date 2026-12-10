@@ -4,12 +4,14 @@ import type { AnyID, CampaignPlan } from './schemas';
 export const DISPLAY_NAME_MAX = 60;
 
 /**
- * U+2028 and U+2029, which Python's str.splitlines() also treats as line
- * breaks. Built from their code points so this file holds neither character:
- * written raw they end a JavaScript line, and so a regular expression.
+ * The line breaks Python's str.splitlines() knows, so both apps agree on a
+ * first line: \r\n, \n, \r, \v, \f, U+001C-U+001E, U+0085, U+2028 and U+2029.
+ * The last six are added from their code points: ESLint's no-control-regex
+ * refuses U+001C-U+001E written as escapes in a regex literal, and U+2028 and
+ * U+2029 written raw end a JavaScript line, and so a regular expression.
  */
-const UNICODE_LINE_SEPARATORS = new RegExp(
-  `[${String.fromCharCode(0x2028, 0x2029)}]`,
+const PYTHON_LINE_BREAKS = new RegExp(
+  `\\r\\n|[\\n\\r\\v\\f${String.fromCharCode(0x1c, 0x1d, 0x1e, 0x85, 0x2028, 0x2029)}]`,
 );
 
 /** How an ID is written on screen and used as a key, e.g. `C-3`. */
@@ -27,12 +29,7 @@ export function entityDisplayName(entity: {
 }): string {
   for (const value of [entity.name, entity.title, entity.description]) {
     if (typeof value === 'string' && value.trim()) {
-      // The line breaks Python's str.splitlines() knows, so both apps agree.
-      const line = value
-        .trim()
-        .split(/\r\n|[\n\r\v\f\x1c-\x1e\u0085]/)[0]
-        .split(UNICODE_LINE_SEPARATORS)[0]
-        .trim();
+      const line = value.trim().split(PYTHON_LINE_BREAKS)[0].trim();
       return line.length > DISPLAY_NAME_MAX
         ? `${line.slice(0, DISPLAY_NAME_MAX - 3).trimEnd()}...`
         : line;
