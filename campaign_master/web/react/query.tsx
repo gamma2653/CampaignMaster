@@ -66,7 +66,12 @@ async function errorDetail(
   response: Response,
   fallback: string,
 ): Promise<string> {
-  const body: unknown = await response.json().catch(() => null);
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    // No JSON body: the fallback is all there is to say.
+  }
   if (body && typeof body === 'object' && 'detail' in body) {
     const { detail } = body as { detail: unknown };
     if (typeof detail === 'string') return detail;
@@ -198,7 +203,8 @@ const generateCreateMutation = <CreateType, RetType extends Object>(
           headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(data),
         });
-        if (!response.ok) throw new Error('Create failed');
+        if (!response.ok)
+          throw new Error(await errorDetail(response, 'Create failed'));
         return await response.json();
       },
       onSuccess: () => {
@@ -227,7 +233,8 @@ const generateUpdateMutation = <
             body: JSON.stringify(data),
           },
         );
-        if (!response.ok) throw new Error('Update failed');
+        if (!response.ok)
+          throw new Error(await errorDetail(response, 'Update failed'));
         return await response.json();
       },
       onSuccess: () => {
@@ -249,7 +256,8 @@ const generateDeleteMutation = (prefix: string) => {
             headers: authHeaders(),
           },
         );
-        if (!response.ok) throw new Error('Delete failed');
+        if (!response.ok)
+          throw new Error(await errorDetail(response, 'Delete failed'));
         return await response.json();
       },
       onSuccess: () => {

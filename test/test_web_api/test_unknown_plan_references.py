@@ -185,3 +185,32 @@ def test_plan_update_keeps_existing_references_and_placeholders(
     stored = test_client.get(endpoint).json()
     assert stored["characters"][0]["inventory"] == [item["obj_id"]]
     assert len(stored["storyline"][0]["segments"]) == 1
+
+
+def test_a_deleted_item_leaves_the_plan_and_only_a_stale_form_is_refused(
+    test_client: TestClient,
+    create_test_resource: Callable,
+):
+    """
+    Deleting an item takes it out of every inventory, so a plan reloaded after the delete saves as it is.
+    Only a form loaded before the delete still sends the reference, and that is refused by name.
+    """
+    item = create_test_resource("item")
+    character = create_test_resource("character")
+    plan = create_test_resource("campaign_plan")
+    endpoint = f"/api/campaign/campplan/{plan['obj_id']['numeric']}"
+    stale_form = _plan_update(plan, characters=[dict(character, inventory=[item["obj_id"]])])
+    assert test_client.put(endpoint, json=stale_form).status_code == 200
+
+    deleted = test_client.delete(f"{RESOURCE_CONFIGS['item']['endpoint']}/{item['obj_id']['numeric']}")
+    assert deleted.status_code == 200, deleted.text
+
+    reloaded = test_client.get(endpoint).json()
+    assert reloaded["characters"][0]["inventory"] == []
+    saved = test_client.put(endpoint, json=dict(reloaded, title="Saved after reload"))
+    assert saved.status_code == 200, saved.text
+
+    response = test_client.put(endpoint, json=stale_form)
+
+    assert response.status_code == 422, response.text
+    assert "characters[0].inventory" in response.json()["detail"]
