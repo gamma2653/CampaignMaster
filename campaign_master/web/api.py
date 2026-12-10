@@ -1,4 +1,4 @@
-from typing import cast
+from typing import TypeVar, cast
 
 import fastapi
 from fastapi import Depends, HTTPException
@@ -15,6 +15,8 @@ from ..content.models import AuthUser
 from .auth import get_authenticated_user
 
 router = fastapi.APIRouter()
+
+_Content = TypeVar("_Content", bound=planning.Object)
 
 
 def _require_existing_references(
@@ -114,6 +116,46 @@ def _parse_id(data: object, field: str) -> planning.ID:
         return planning.ID.model_validate(data)
     except ValidationError as e:
         raise HTTPException(status_code=422, detail=f"{field}: {e}")
+
+
+def _parse_own_id(data: object, field: str, model: type[planning.Object]) -> planning.ID:
+    """
+    The ID of an object given whole inside another (a plan's contents, an arc's segments), or a 422.
+
+    That object is saved under this ID, so it must be one of the object's own type: found under another
+    type's ID, it would be given a second row sharing that object's ObjectID (a story point under a
+    character's ID). The "P-000001" form the models accept is taken too.
+    """
+    if isinstance(data, str):
+        try:
+            obj_id = planning.ID.from_str(data)
+        except ValueError as e:
+            raise HTTPException(status_code=422, detail=f"{field}: {e}")
+    else:
+        obj_id = _parse_id(data, field)
+    expected = model._default_prefix
+    if obj_id.prefix != expected:
+        raise HTTPException(
+            status_code=422, detail=f"{field}: {obj_id} is not a {model.__name__} ID (prefix {expected})"
+        )
+    return obj_id
+
+
+def _parse_contents(members: list[dict], field: str, model: type[_Content]) -> list[_Content]:
+    """
+    One collection of a plan's contents, each member's ID (and each of an arc's segments') checked first.
+
+    Without the check, a member with no obj_id was given a new ID of the global user, committed outside
+    the request's transaction, and an obj_id that was no ID at all could reach the save as a 500.
+    """
+    for i, member in enumerate(members):
+        _parse_own_id(member.get("obj_id"), f"{field}[{i}].obj_id", model)
+        segments = member.get("segments") if model is planning.Arc else None
+        if isinstance(segments, list):
+            for j, seg in enumerate(segments):
+                if isinstance(seg, dict):
+                    _parse_own_id(seg.get("obj_id"), f"{field}[{i}].segments[{j}].obj_id", planning.Segment)
+    return [model.model_validate(member) for member in members]
 
 
 # Pydantic models for API request/response
@@ -835,7 +877,7 @@ def create_arc(arc_data: ArcCreate, user: AuthUser = Depends(get_authenticated_u
             # Convert segment dicts to Segment objects
             segments = []
             for i, seg_dict in enumerate(arc_data.segments):
-                seg_id = _parse_id(seg_dict.get("obj_id"), f"segments[{i}].obj_id")
+                seg_id = _parse_own_id(seg_dict.get("obj_id"), f"segments[{i}].obj_id", planning.Segment)
                 start_id = _parse_id(seg_dict.get("start"), f"segments[{i}].start")
                 end_id = _parse_id(seg_dict.get("end"), f"segments[{i}].end")
                 _require_existing_references([start_id], f"segments[{i}].start", proto_user_id, session=session)
@@ -893,7 +935,7 @@ def update_arc(numeric: int, arc_data: ArcUpdate, user: AuthUser = Depends(get_a
             raise HTTPException(status_code=404, detail="Arc not found")
         segments = []
         for i, seg_dict in enumerate(arc_data.segments):
-            seg_id = _parse_id(seg_dict.get("obj_id"), f"segments[{i}].obj_id")
+            seg_id = _parse_own_id(seg_dict.get("obj_id"), f"segments[{i}].obj_id", planning.Segment)
             start_id = _parse_id(seg_dict.get("start"), f"segments[{i}].start")
             end_id = _parse_id(seg_dict.get("end"), f"segments[{i}].end")
             _require_existing_references([start_id], f"segments[{i}].start", proto_user_id)
@@ -1666,13 +1708,13 @@ def update_campaign(numeric: int, camp_data: CampaignPlanUpdate, user: AuthUser 
             raise HTTPException(status_code=404, detail="Campaign not found")
 
         # Parse nested objects from dicts to Pydantic models
-        storypoints = [planning.Point.model_validate(p) for p in camp_data.storypoints]
-        storyline = [planning.Arc.model_validate(a) for a in camp_data.storyline]
-        characters = [planning.Character.model_validate(c) for c in camp_data.characters]
-        locations = [planning.Location.model_validate(loc) for loc in camp_data.locations]
-        items = [planning.Item.model_validate(i) for i in camp_data.items]
-        rules = [planning.Rule.model_validate(r) for r in camp_data.rules]
-        objectives = [planning.Objective.model_validate(o) for o in camp_data.objectives]
+        storypoints = _parse_contents(camp_data.storypoints, "storypoints", planning.Point)
+        storyline = _parse_contents(camp_data.storyline, "storyline", planning.Arc)
+        characters = _parse_contents(camp_data.characters, "characters", planning.Character)
+        locations = _parse_contents(camp_data.locations, "locations", planning.Location)
+        items = _parse_contents(camp_data.items, "items", planning.Item)
+        rules = _parse_contents(camp_data.rules, "rules", planning.Rule)
+        objectives = _parse_contents(camp_data.objectives, "objectives", planning.Objective)
 
         updated = planning.CampaignPlan(
             obj_id=camp_id,  # type: ignore[arg-type]

@@ -257,9 +257,14 @@ def _upsert(
 
     from_pydantic returns a stored object as it is, so an edit made to it inside the object that embeds
     it would be lost. A stored object is updated from `obj` instead; a new one is created.
+
+    Raises ValueError for an ID of another type: the row would share that object's ObjectID.
     """
     from . import api as content_api
 
+    expected = model.__pydantic_model__._default_prefix
+    if obj.obj_id.prefix != expected:
+        raise ValueError(f"{obj.obj_id} is not a {model.__name__} ID (prefix {expected})")
     db_obj_id = content_api._retrieve_id(
         prefix=obj.obj_id.prefix,
         numeric=obj.obj_id.numeric,
@@ -271,6 +276,14 @@ def _upsert(
         if existing is not None:
             existing.update_from_pydantic(obj, session=session)  # type: ignore[attr-defined]
             return existing
+    else:
+        # New (the placeholder numeric 0 the forms use, or a number never given out): it gets the next ID
+        # of its type here, alike for every type. Rule.from_pydantic refuses an ID that is not stored.
+        db_obj_id = content_api._generate_id(
+            prefix=expected, proto_user_id=proto_user_id, session=session, auto_commit=False
+        )
+        obj = obj.model_copy()
+        obj.obj_id = db_obj_id.to_pydantic()
     return model.from_pydantic(obj, proto_user_id, session=session)
 
 
