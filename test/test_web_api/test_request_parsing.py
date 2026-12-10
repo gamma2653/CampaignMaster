@@ -23,9 +23,7 @@ MALFORMED_CREATES = [
     pytest.param("segment", {"end": {"numeric": 1}}, "end", id="segment-end-no-prefix"),
     pytest.param("character", {"inventory": [{"prefix": "I"}]}, "inventory[0]", id="character-inventory-no-numeric"),
     pytest.param("character", {"storylines": [{"numeric": 1}]}, "storylines[0]", id="character-storyline-no-prefix"),
-    pytest.param(
-        "location", {"neighboring_locations": [{}]}, "neighboring_locations[0]", id="location-neighbor-empty"
-    ),
+    pytest.param("location", {"neighboring_locations": [{}]}, "neighboring_locations[0]", id="location-neighbor-empty"),
     pytest.param("arc", {"segments": [{"name": "No IDs"}]}, "segments[0].obj_id", id="arc-segment-no-id"),
     pytest.param(
         "arc",

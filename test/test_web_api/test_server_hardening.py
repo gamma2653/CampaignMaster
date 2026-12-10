@@ -16,9 +16,7 @@ PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
 
 
 class TestRegister:
-    def test_username_of_one_account_and_email_of_another_is_a_conflict(
-        self, test_client: TestClient, register_user
-    ):
+    def test_username_of_one_account_and_email_of_another_is_a_conflict(self, test_client: TestClient, register_user):
         register_user("other", "other@example.com")
 
         response = test_client.post(
@@ -186,7 +184,12 @@ class TestAIEndpoints:
 
         response = TestClient(ai_app).post(
             "/api/ai/test",
-            json={"provider_type": "openai", "api_key": "$CM_TEST_SECRET", "base_url": "http://127.0.0.1:9", "model": "m"},
+            json={
+                "provider_type": "openai",
+                "api_key": "$CM_TEST_SECRET",
+                "base_url": "http://127.0.0.1:9",
+                "model": "m",
+            },
         )
 
         assert response.status_code == 401

@@ -1378,9 +1378,7 @@ def update_location(numeric: int, loc_data: LocationUpdate, user: AuthUser = Dep
         existing = content_api_functions.retrieve_object(obj_id=loc_id, proto_user_id=proto_user_id)
         if not existing:
             raise HTTPException(status_code=404, detail="Location not found")
-        neighbors = [
-            _parse_id(n, f"neighboring_locations[{i}]") for i, n in enumerate(loc_data.neighboring_locations)
-        ]
+        neighbors = [_parse_id(n, f"neighboring_locations[{i}]") for i, n in enumerate(loc_data.neighboring_locations)]
         updated = planning.Location(
             obj_id=loc_id,  # type: ignore[arg-type]
             name=loc_data.name,
