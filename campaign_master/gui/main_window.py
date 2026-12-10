@@ -13,7 +13,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 from campaign_master.ai import AICompletionService
 from campaign_master.content import api as content_api
 from campaign_master.content import executing, planning
-from campaign_master.gui.dialogs import AgentSettingsDialog
+from campaign_master.gui.dialogs import AgentSettingsDialog, CompletedStorypointsDialog
 from campaign_master.gui.widgets.executing import CampaignExecutionEdit
 from campaign_master.gui.widgets.planning import CampaignPlanEdit
 
@@ -76,6 +76,12 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
         self.export_action.triggered.connect(self.export_campaign)
         self.export_action.setEnabled(False)  # Disabled until campaign opened
 
+        # Plan actions
+        self.completed_storypoints_action = QtGui.QAction("&Completed Story Points...", self)
+        self.completed_storypoints_action.setShortcut("Ctrl+Shift+P")
+        self.completed_storypoints_action.triggered.connect(self.show_completed_storypoints)
+        self.completed_storypoints_action.setEnabled(False)  # Disabled until campaign opened
+
         # Exit action
         self.exit_action = QtGui.QAction("E&xit", self)
         self.exit_action.setShortcut("Ctrl+Q")
@@ -116,6 +122,10 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
         file_menu.addSeparator()
 
         file_menu.addAction(self.exit_action)
+
+        # Plan menu
+        plan_menu = menubar.addMenu("&Plan")
+        plan_menu.addAction(self.completed_storypoints_action)
 
         # Execution menu
         execution_menu = menubar.addMenu("E&xecution")
@@ -234,6 +244,7 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
         # Enable save/export actions
         self.save_action.setEnabled(True)
         self.export_action.setEnabled(True)
+        self.completed_storypoints_action.setEnabled(True)
 
     def import_campaign(self):
         """Import campaign from JSON file."""
@@ -252,6 +263,7 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                 # Enable save/export actions
                 self.save_action.setEnabled(True)
                 self.export_action.setEnabled(True)
+                self.completed_storypoints_action.setEnabled(True)
             except Exception as e:
                 QtWidgets.QMessageBox.critical(
                     self,
@@ -374,6 +386,7 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                     # Enable save/export actions
                     self.save_action.setEnabled(True)
                     self.export_action.setEnabled(True)
+                    self.completed_storypoints_action.setEnabled(True)
 
         except Exception as e:
             QtWidgets.QMessageBox.critical(
@@ -445,6 +458,32 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                     f"Failed to export campaign:\n{str(e)}",
                 )
 
+    def show_completed_storypoints(self):
+        """Show the open plan's story points that a session linked to it marked Completed."""
+        if not isinstance(self.current_editor, CampaignPlanEdit):
+            QtWidgets.QMessageBox.information(
+                self,
+                "No Campaign",
+                "Open a campaign plan to see its completed story points.",
+            )
+            return
+
+        try:
+            # The plan as it is in the editor, so names reflect unsaved edits.
+            plan = self.current_editor.export_content()
+            executions = content_api.retrieve_objects(executing.CampaignExecution, proto_user_id=0)
+            executions = cast(list[executing.CampaignExecution], executions)
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Error Loading Sessions",
+                f"Failed to load the sessions for this campaign:\n{str(e)}",
+            )
+            return
+
+        dialog = CompletedStorypointsDialog(plan, executing.completed_storypoints(plan, executions), self)
+        dialog.exec()
+
     def new_execution(self):
         """Create a new campaign execution."""
         editor = CampaignExecutionEdit()
@@ -452,6 +491,7 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
         self.central_widget.setCurrentWidget(editor)
         self.current_editor = editor
         self.save_action.setEnabled(True)
+        self.completed_storypoints_action.setEnabled(False)
 
     def load_execution(self):
         """Load a campaign execution from database."""
@@ -506,6 +546,7 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                     self.central_widget.setCurrentWidget(editor)
                     self.current_editor = editor
                     self.save_action.setEnabled(True)
+                    self.completed_storypoints_action.setEnabled(False)
 
         except Exception as e:
             QtWidgets.QMessageBox.critical(

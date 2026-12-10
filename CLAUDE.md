@@ -135,6 +135,8 @@ All business objects inherit from `planning.Object`:
 
 **`ExecutionEntry`** is a plain `BaseModel` (not `Object`, no ID) stored within `CampaignExecution.entries`. It holds an `entity_id: ID`, `entity_type`, `status: ExecutionStatus` enum, and raw/refined notes. Entries store no name: the name shown for an entry, and given to the AI's entity extraction, is looked up in the linked plan (`executing.entity_display_name` / `plan_entity_names` in Python, `web/react/entityNames.ts` in the web app).
 
+The plan side shows which story points sessions completed: `executing.completed_storypoints(plan, executions)` (Python, used by the GUI's Plan menu) and `completedStorypoints()` in `web/react/completedStorypoints.ts` (web, computed from the existing list endpoints) apply the same rule. A point is completed once any session linked to the plan marks it `completed`; keep the two in step.
+
 ### Session Management
 
 - Database sessions are passed explicitly as parameters (not scoped sessions)
@@ -193,6 +195,7 @@ File-based routing in `web/react/routes/`:
 - `login.tsx` — Login page
 - `profile.tsx` — User profile
 - `campaign/` — Campaign planning routes (nested: `plan/$camp_id/...`)
+- `campaign/plan/$camp_id/completed/` — The plan's completed story points, linked from the plan page
 - `settings/` — Settings routes
 
 ### AI Integration
