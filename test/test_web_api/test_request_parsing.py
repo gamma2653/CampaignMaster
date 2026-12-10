@@ -71,7 +71,13 @@ MALFORMED_UPDATES = [
     pytest.param(
         "location", {"neighboring_locations": [{"numeric": 1}]}, "neighboring_locations[0]", "name", id="location"
     ),
-    pytest.param("objective", {"prerequisites": ["not an object"]}, "prerequisites[0]", "description", id="objective"),
+    pytest.param(
+        "objective",
+        {"prerequisites": [{"prefix": "O", "numeric": "first"}]},
+        "prerequisites[0]",
+        "description",
+        id="objective",
+    ),
     pytest.param(
         "campaign_execution", {"campaign_plan_id": {"prefix": "CampPlan"}}, "campaign_plan_id", "title", id="execution"
     ),
@@ -98,6 +104,23 @@ def test_malformed_reference_in_an_update_is_a_422_and_changes_nothing(
     assert response.status_code == 422, response.text
     assert field in response.json()["detail"]
     assert test_client.get(endpoint).json()[kept] == created[kept]
+
+
+def test_a_reference_that_is_not_an_object_is_rejected_by_the_request_model(
+    test_client: TestClient, create_test_resource: Callable
+):
+    # References are declared as dicts, so FastAPI answers a non-object itself, with its own error list.
+    created = create_test_resource("objective")
+    endpoint = f"{RESOURCE_CONFIGS['objective']['endpoint']}/{created['obj_id']['numeric']}"
+    update = dict(RESOURCE_CONFIGS["objective"]["update_data"])
+    update["obj_id"] = created["obj_id"]
+    update["prerequisites"] = ["not an object"]
+
+    response = test_client.put(endpoint, json=update)
+
+    assert response.status_code == 422, response.text
+    assert ["body", "prerequisites", 0] in [error["loc"] for error in response.json()["detail"]]
+    assert test_client.get(endpoint).json()["description"] == created["description"]
 
 
 def test_an_unknown_entry_status_is_a_422(test_client: TestClient):
