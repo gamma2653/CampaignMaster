@@ -66,6 +66,43 @@ def _require_existing_execution_references(
         _require_existing_references([entry.entity_id], f"entries[{i}].entity_id", proto_user_id, session=session)
 
 
+def _require_existing_plan_references(
+    plan: planning.CampaignPlan,
+    proto_user_id: int,
+    session: Session | None = None,
+) -> None:
+    """
+    Raise a 422 for a reference inside a plan's contents that points to no object of this user.
+
+    A plan's contents are saved through their own update_from_pydantic, which drops an unknown reference
+    (see models._resolve_reference), so the plan would be saved with the link missing and a 200. Each content
+    type's own endpoint refuses such a reference; the plan update must not be a way around that. Only what the
+    contents point to is checked: a member that is new (an ID of 0) is still created.
+    """
+    for i, point in enumerate(plan.storypoints):
+        _require_existing_references([point.objective], f"storypoints[{i}].objective", proto_user_id, session=session)
+    for i, arc in enumerate(plan.storyline):
+        for j, seg in enumerate(arc.segments):
+            field = f"storyline[{i}].segments[{j}]"
+            _require_existing_references([seg.start], f"{field}.start", proto_user_id, session=session)
+            _require_existing_references([seg.end], f"{field}.end", proto_user_id, session=session)
+    for i, char in enumerate(plan.characters):
+        _require_existing_references(
+            list(char.inventory), f"characters[{i}].inventory", proto_user_id, session=session
+        )
+        _require_existing_references(
+            list(char.storylines), f"characters[{i}].storylines", proto_user_id, session=session
+        )
+    for i, loc in enumerate(plan.locations):
+        _require_existing_references(
+            list(loc.neighboring_locations), f"locations[{i}].neighboring_locations", proto_user_id, session=session
+        )
+    for i, objective in enumerate(plan.objectives):
+        _require_existing_references(
+            list(objective.prerequisites), f"objectives[{i}].prerequisites", proto_user_id, session=session
+        )
+
+
 def _parse_id(data: object, field: str) -> planning.ID:
     """
     The ID a request gives as {prefix, numeric}, or a 422 naming the field.
@@ -1653,6 +1690,7 @@ def update_campaign(numeric: int, camp_data: CampaignPlanUpdate, user: AuthUser 
             rules=rules,
             objectives=objectives,
         )
+        _require_existing_plan_references(updated, proto_user_id)
         result = content_api_functions.update_object(obj=updated, proto_user_id=proto_user_id)
         result = cast(planning.CampaignPlan, result)
         return _serialize_campaign(result)
