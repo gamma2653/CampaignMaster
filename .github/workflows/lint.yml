@@ -24,6 +24,14 @@ jobs:
         with:
           python-version: '3.12'
 
+      - name: Give pipx a home of its own
+        # The runner image's shared PIPX_HOME (/opt/pipx) is writable by other accounts, so pipx refuses to create venvs there.
+        shell: bash
+        run: |
+          echo "PIPX_HOME=$RUNNER_TEMP/pipx" >> "$GITHUB_ENV"
+          echo "PIPX_BIN_DIR=$RUNNER_TEMP/pipx-bin" >> "$GITHUB_ENV"
+          echo "$RUNNER_TEMP/pipx-bin" >> "$GITHUB_PATH"
+
       - name: Install pipx
         run: python -m pip install --user pipx
 

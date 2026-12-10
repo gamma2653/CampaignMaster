@@ -93,9 +93,11 @@ This builds the frontend (if needed) and starts the FastAPI server with uvicorn.
 
 **Options:**
 
-- `--debug`: Enable verbose logging and development server mode
-- `--host`: Server host address (default: `127.0.0.1`)
-- `--port`: Server port (default: `8000`)
+- `--debug`: Enable verbose logging and development server mode (default: `CM_debug_mode`, else off)
+- `--host`: Server host address (default: `CM_web_host`, else `127.0.0.1`)
+- `--port`: Server port (default: `CM_web_port`, else `8000`)
+
+A flag that is given wins over its environment variable.
 
 ## Testing
 
@@ -237,11 +239,19 @@ pyinstaller packaging/CampaignMaster.spec
 
 Configuration is managed via environment variables:
 
-| Variable             | Default    | Description                                 |
-| -------------------- | ---------- | ------------------------------------------- |
-| `CM_LOG_LEVEL`       | `INFO`     | Logging level (DEBUG, INFO, WARNING, ERROR) |
-| `DB_db_scheme`       | `:memory:` | Database connection string                  |
-| `DB_db_connect_args` | -          | Additional database connection arguments    |
+| Variable             | Default                        | Description                                                          |
+| -------------------- | ------------------------------ | -------------------------------------------------------------------- |
+| `CM_LOG_LEVEL`       | `INFO`                         | Logging level (DEBUG, INFO, WARNING, ERROR)                          |
+| `DB_db_scheme`       | `sqlite:///campaignmaster.db`  | Database connection string                                           |
+| `DB_db_connect_args` | `{"check_same_thread": false}` | Additional database connection arguments (JSON)                      |
+| `CM_web_host`        | `127.0.0.1`                    | Web server host, when `--host` is not given                          |
+| `CM_web_port`        | `8000`                         | Web server port, when `--port` is not given                          |
+| `CM_debug_mode`      | `false`                        | Web debug mode, when `--debug` is not given                          |
+| `CM_log_dir`         | `logs`                         | Where the debug log file is written (web debug mode)                 |
+| `CM_log_filename`    | `fastapi_debug.log`            | Name of the debug log file                                           |
+| `CM_upload_dir`      | `uploads`                      | Local directory for uploaded files                                   |
+| `CM_s3_bucket`       | -                              | When set, uploads go to this S3 bucket instead of `CM_upload_dir`    |
+| `CM_s3_region`, `CM_s3_access_key`, `CM_s3_secret_key`, `CM_s3_endpoint` | - | S3 connection details for `CM_s3_bucket` |
 
 ## Technologies Used
 
