@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import func, select
 
 from campaign_master.content import api as content_api
-from campaign_master.content import models, planning
+from campaign_master.content import database, models, planning
 from campaign_master.content.database import get_session_factory, transaction
 from campaign_master.content.models import ObjectID
 
@@ -36,6 +36,22 @@ class TestContentValidation:
             assert prefix not in taken_prefixes, f"Duplicate prefix '{prefix}' found in {ObjectType.__name__}"
             taken_prefixes.add(prefix)
 
+    def test_every_object_type_is_registered(self):
+        """
+        Each Object subclass is in ALL_OBJECT_TYPES, so retrieve_object and delete_object find it by prefix,
+        and has a SQL model that maps back to it ("Adding a New Entity Type" in CLAUDE.md).
+        """
+        object_types = {ot for ot in get_all_object_types() if ot is not planning.Object}
+        assert object_types == set(planning.ALL_OBJECT_TYPES)
+        for ObjectType in planning.ALL_OBJECT_TYPES:
+            assert planning.PREFIX_TO_OBJECT_TYPE[ObjectType._default_prefix] is ObjectType
+            assert models.PydanticToSQLModel[ObjectType].__pydantic_model__ is ObjectType
+
+    def test_tests_run_against_the_test_database(self):
+        """conftest's autouse test_engine keeps every test, with or without db_session, off the real database."""
+        assert database.get_engine() is not database.engine
+        assert str(database.get_engine().url) == "sqlite:///:memory:"
+
 
 class TestDatabaseOperations:
     """Tests that require database access."""
@@ -51,17 +67,16 @@ class TestDatabaseOperations:
         all_rules = content_api.retrieve_objects(planning.Rule)
         assert len(all_rules) == 0
 
-    def test_nested_operations_atomic(self, db_session):
-        """Test that multi-step operations are atomic."""
+    def test_create_object_is_committed_and_retrievable(self, db_session):
+        """create_object without a session commits its own: the rule is there for the next call."""
         rule = content_api.create_object(planning.Rule)
 
         assert rule.has_id()
         assert rule.obj_id.prefix == "R"
-        assert rule.obj_id.numeric > 0
+        assert rule.obj_id.numeric == 1
 
         all_rules = content_api.retrieve_objects(planning.Rule)
-        assert len(all_rules) >= 1
-        assert any(r.obj_id == rule.obj_id for r in all_rules)
+        assert [r.obj_id for r in all_rules] == [rule.obj_id]
 
     def test_manual_transaction_grouping(self, db_session):
         """Test manual transaction grouping."""
@@ -111,10 +126,15 @@ class TestDatabaseOperations:
         [ot for ot in get_all_object_types() if ot is not planning.Object],
     )
     def test_create_object(self, db_session, ObjectType):
-        """Test creating each object type."""
+        """Test creating each object type, and reading it back as it was created."""
         obj = content_api.create_object(ObjectType)
         assert isinstance(obj, ObjectType)
         assert isinstance(obj.obj_id, planning.ID)
+
+        stored = content_api.retrieve_object(obj.obj_id)
+        assert type(stored) is ObjectType
+        assert stored.obj_id == obj.obj_id
+        assert stored.model_dump() == obj.model_dump()
 
 
 class TestNoDuplicateObjectIDs:
@@ -429,3 +449,102 @@ class TestNoDuplicateObjectIDs:
 
         assert saved.inventory == [item.obj_id]
         assert self._count_object_ids_with_prefix("I") == 1
+
+
+class TestContentAPIErrorPaths:
+    """What the content API does with IDs that point at nothing, and with work that is not committed."""
+
+    def test_unknown_prefix_is_not_found(self, db_session):
+        unknown = planning.ID(prefix="ZZ", numeric=1)
+        assert content_api.retrieve_object(unknown) is None
+        assert content_api.delete_object(unknown) is False
+
+    def test_an_id_without_an_object_is_not_found(self, db_session):
+        """An ID handed out by generate_id but never saved has an ObjectID row and no object row."""
+        rule_id = content_api.generate_id(prefix="R")
+
+        assert content_api.retrieve_object(rule_id) is None
+        assert content_api.delete_object(rule_id) is False
+        with pytest.raises(ValueError, match="not found"):
+            content_api.update_object(planning.Rule(obj_id=rule_id, description="Never saved"))
+
+    def test_release_id_frees_the_number(self, db_session):
+        rule_id = content_api.generate_id(prefix="R")
+
+        assert content_api.release_id(rule_id) is True
+        assert content_api.retrieve_id("R", rule_id.numeric) is None
+        assert content_api.release_id(rule_id) is False
+        assert content_api.generate_id(prefix="R").numeric == rule_id.numeric
+
+    def test_auto_commit_false_without_a_session_saves_nothing(self, db_session):
+        """As CLAUDE.md warns: the call's own session is closed without a commit, so its writes are lost."""
+        content_api.create_object(planning.Rule, auto_commit=False)
+
+        assert content_api.retrieve_objects(planning.Rule) == []
+        assert content_api.retrieve_ids(prefix="R") == []
+
+    def test_update_object_saves_every_field(self, db_session):
+        rule = content_api.create_object(planning.Rule)
+        rule.description = "Flanking"
+        rule.effect = "Advantage on melee attacks"
+        rule.components = ["melee", "ally adjacent"]
+
+        content_api.update_object(rule)
+
+        stored = content_api.retrieve_object(rule.obj_id)
+        assert stored is not None
+        assert stored.model_dump() == rule.model_dump()
+
+    def test_ids_are_listed_in_numeric_order(self, db_session):
+        """retrieve_ids, and so every list, is ordered by number, not by the order the rows were written."""
+        with transaction() as session:
+            for numeric in (5, 3, 4):
+                session.add(ObjectID(prefix="R", numeric=numeric, proto_user_id=0))
+
+        assert [i.numeric for i in content_api.retrieve_ids(prefix="R")] == [3, 4, 5]
+
+
+class TestClearingAndDeleting:
+    """Removing data that other rows point to: a location's coordinates, an objective its points use."""
+
+    def _coord_rows(self) -> int:
+        session = get_session_factory()()
+        try:
+            return session.execute(select(func.count()).select_from(models.LocationCoord)).scalar() or 0
+        finally:
+            session.close()
+
+    def test_location_coords_can_be_set_changed_and_cleared(self, db_session):
+        location = content_api.create_object(planning.Location)
+        for coords in ((1.0, 2.0), (1.0, 2.0, 3.0), (4.0, 5.0)):
+            location.coords = coords
+            content_api.update_object(location)
+            assert content_api.retrieve_object(location.obj_id).coords == coords
+        assert self._coord_rows() == 1
+
+        location.coords = None
+        content_api.update_object(location)
+
+        assert content_api.retrieve_object(location.obj_id).coords is None
+        assert self._coord_rows() == 0
+
+    def test_deleting_a_location_deletes_its_coords(self, db_session):
+        location = content_api.create_object(planning.Location)
+        location.coords = (1.0, 2.0)
+        content_api.update_object(location)
+
+        assert content_api.delete_object(location.obj_id) is True
+
+        assert content_api.retrieve_object(location.obj_id) is None
+        assert self._coord_rows() == 0
+
+    def test_deleting_an_objective_unlinks_its_points(self, db_session):
+        objective = content_api.create_object(planning.Objective)
+        point = content_api.create_object(planning.Point)
+        point.objective = objective.obj_id
+        content_api.update_object(point)
+        assert content_api.retrieve_object(point.obj_id).objective == objective.obj_id
+
+        assert content_api.delete_object(objective.obj_id) is True
+
+        assert content_api.retrieve_object(point.obj_id).objective is None

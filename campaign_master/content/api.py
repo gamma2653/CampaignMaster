@@ -142,12 +142,13 @@ def retrieve_id(
 def _retrieve_ids(
     session: Session | None = None, prefix: str | None = None, proto_user_id: int = 0
 ) -> Sequence["ObjectID"]:
-    """Retrieve all IDs for the specified user, optionally filtered by prefix."""
+    """Retrieve all IDs for the specified user, optionally filtered by prefix, in ID order."""
     session = cast(Session, session)  # for mypy
     query = select(ObjectID).where(ObjectID.proto_user_id == proto_user_id)
     if prefix:
         query = query.where(ObjectID.prefix == prefix)
-    result = session.execute(query).scalars().all()
+    # Without an ORDER BY the order is whatever the database's plan gives; lists are shown in ID order.
+    result = session.execute(query.order_by(ObjectID.prefix, ObjectID.numeric)).scalars().all()
     return result
 
 
