@@ -2,14 +2,14 @@
 AI API endpoints for web frontend.
 
 Provides endpoints for AI text completion, connection testing,
-and provider/model information.
+and provider/model information. All of them require a signed-in user.
 """
 
 import os
 from typing import Any
 
 import fastapi
-from fastapi import HTTPException
+from fastapi import Depends, HTTPException
 from pydantic import BaseModel
 
 from ..ai.protocol import CompletionRequest, CompletionResponse
@@ -17,10 +17,13 @@ from ..ai.providers import PROVIDER_REGISTRY, get_available_provider_types, get_
 from ..ai.refinement import build_entity_extraction_prompt, build_refinement_prompt
 from ..content.executing import RefinementMode
 from ..util import get_basic_logger
+from .auth import get_authenticated_user
 
 logger = get_basic_logger(__name__)
 
-router = fastapi.APIRouter()
+# Like the rest of /api, every AI endpoint needs a signed-in user: they make outbound calls with
+# credentials, and an api_key of "$NAME" is read from this server's environment.
+router = fastapi.APIRouter(dependencies=[Depends(get_authenticated_user)])
 
 
 class CompletionRequestModel(BaseModel):
@@ -123,6 +126,8 @@ def complete_text(request: CompletionRequestModel):
             error_message=response.error_message,
         )
 
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -299,6 +304,8 @@ def refine_notes(request: RefineNotesRequest):
 
         return RefineNotesResponse(refined_text=response.text)
 
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -341,6 +348,8 @@ def extract_entity_notes(request: ExtractEntityNotesRequest):
 
         return ExtractEntityNotesResponse(extracted_notes=response.text)
 
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

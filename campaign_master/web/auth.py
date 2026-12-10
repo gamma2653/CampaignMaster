@@ -1,5 +1,5 @@
-import pathlib
 import uuid
+from typing import TYPE_CHECKING
 
 import bcrypt
 import fastapi
@@ -12,6 +12,9 @@ from sqlalchemy.orm import Session as SASession
 from ..content.database import get_session_factory
 from ..content.models import AuthToken, AuthUser, ProtoUser
 from ..util import get_basic_logger
+
+if TYPE_CHECKING:
+    from .storage import StorageBackend
 
 logger = get_basic_logger(__name__)
 
@@ -149,13 +152,14 @@ async def login(request: LoginRequest):
 async def register(request: RegisterRequest):
     session = get_session_factory()()
     try:
-        existing = session.execute(
-            select(AuthUser).where((AuthUser.username == request.username) | (AuthUser.email == request.email))
-        ).scalar_one_or_none()
-
-        if existing is not None:
-            if existing.username == request.username:
-                raise fastapi.HTTPException(status_code=409, detail="Username already taken")
+        # Looked up one at a time: the username and the email may each belong to a different account,
+        # and a single OR query would then find two rows.
+        if (
+            session.execute(select(AuthUser).where(AuthUser.username == request.username)).scalar_one_or_none()
+            is not None
+        ):
+            raise fastapi.HTTPException(status_code=409, detail="Username already taken")
+        if session.execute(select(AuthUser).where(AuthUser.email == request.email)).scalar_one_or_none() is not None:
             raise fastapi.HTTPException(status_code=409, detail="Email already registered")
 
         # Create a ProtoUser for this new account
@@ -224,7 +228,17 @@ async def logout(request: fastapi.Request):
     return {"message": "Logged out"}
 
 
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+ALLOWED_IMAGE_TYPES = {
+    "image/jpeg": ".jpg",
+    "image/png": ".png",
+    "image/gif": ".gif",
+    "image/webp": ".webp",
+}
+"""
+The picture types accepted, each with the extension a saved picture gets. The extension comes from the
+type that was checked, never from the uploaded file's name: a PNG named page.html would otherwise be
+stored, and served back, as HTML.
+"""
 MAX_IMAGE_SIZE = 5 * 1024 * 1024  # 5MB
 
 
@@ -291,10 +305,11 @@ async def upload_profile_picture(
     file: UploadFile,
     user: AuthUser = Depends(get_authenticated_user),
 ):
-    if file.content_type not in ALLOWED_IMAGE_TYPES:
+    extension = ALLOWED_IMAGE_TYPES.get(file.content_type or "")
+    if extension is None:
         raise fastapi.HTTPException(
             status_code=400,
-            detail=f"Invalid file type. Allowed: JPEG, PNG, GIF, WebP",
+            detail="Invalid file type. Allowed: JPEG, PNG, GIF, WebP",
         )
 
     contents = await file.read()
@@ -305,30 +320,40 @@ async def upload_profile_picture(
     from .storage import generate_file_key, get_storage
 
     storage = get_storage()
-    key = generate_file_key(user.id, file.filename or "image.png")
+    key = generate_file_key(user.id, extension)
 
     session = get_session_factory()()
+    old_picture: str | None = None
+    url: str | None = None
     try:
         db_user = session.execute(select(AuthUser).where(AuthUser.id == user.id)).scalar_one()
-
-        # Delete old picture if exists
         old_picture = db_user.profile_picture
-        if old_picture:
-            old_key = old_picture.split("/uploads/", 1)[-1] if "/uploads/" in old_picture else old_picture
-            try:
-                await storage.delete(old_key)
-            except Exception as e:
-                logger.warning("Failed to delete old profile picture: %s", e)
-
         url = await storage.save(file, key)
         db_user.profile_picture = url
         session.commit()
-        return {"profile_picture_url": url}
     except Exception:
         session.rollback()
+        if url is not None:
+            # Saved but never recorded: nothing points at it.
+            await _delete_quietly(storage, key)
         raise
     finally:
         session.close()
+
+    # The old picture goes only once the new one is saved and recorded. Deleted first, a failed save
+    # left the profile pointing at a file that was gone.
+    old_key = storage.key_from_url(old_picture) if old_picture else None
+    if old_key and old_key != key:
+        await _delete_quietly(storage, old_key)
+    return {"profile_picture_url": url}
+
+
+async def _delete_quietly(storage: "StorageBackend", key: str) -> None:
+    """Delete a stored file, logging rather than raising if that fails."""
+    try:
+        await storage.delete(key)
+    except Exception as e:
+        logger.warning("Failed to delete stored file %s: %s", key, e)
 
 
 @router.get("/uploads/{file_path:path}")
@@ -337,14 +362,12 @@ async def get_upload(
     user: AuthUser = Depends(get_authenticated_user),
 ):
     """Serve uploaded files with header-based authentication."""
-    # Prevent directory traversal
     from .settings import Settings
+    from .storage import resolve_upload_path
 
-    settings = Settings()
-    upload_dir = settings.upload_dir.resolve()
-    requested = (upload_dir / file_path).resolve()
-
-    if not str(requested).startswith(str(upload_dir)):
+    # Prevent directory traversal
+    requested = resolve_upload_path(Settings().upload_dir, file_path)
+    if requested is None:
         raise fastapi.HTTPException(status_code=400, detail="Invalid file path")
 
     if not requested.is_file():

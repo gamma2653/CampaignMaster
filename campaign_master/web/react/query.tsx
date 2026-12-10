@@ -61,6 +61,24 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers;
 }
 
+// The server's reason for a failed request (FastAPI's "detail"), or the fallback.
+async function errorDetail(
+  response: Response,
+  fallback: string,
+): Promise<string> {
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    // No JSON body: the fallback is all there is to say.
+  }
+  if (body && typeof body === 'object' && 'detail' in body) {
+    const { detail } = body as { detail: unknown };
+    if (typeof detail === 'string') return detail;
+  }
+  return fallback;
+}
+
 const generateShallowQueries = <IDType extends AnyID, RetType extends Object>(
   prefixes: string[],
 ) => {
@@ -185,7 +203,8 @@ const generateCreateMutation = <CreateType, RetType extends Object>(
           headers: authHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify(data),
         });
-        if (!response.ok) throw new Error('Create failed');
+        if (!response.ok)
+          throw new Error(await errorDetail(response, 'Create failed'));
         return await response.json();
       },
       onSuccess: () => {
@@ -214,7 +233,8 @@ const generateUpdateMutation = <
             body: JSON.stringify(data),
           },
         );
-        if (!response.ok) throw new Error('Update failed');
+        if (!response.ok)
+          throw new Error(await errorDetail(response, 'Update failed'));
         return await response.json();
       },
       onSuccess: () => {
@@ -236,7 +256,8 @@ const generateDeleteMutation = (prefix: string) => {
             headers: authHeaders(),
           },
         );
-        if (!response.ok) throw new Error('Delete failed');
+        if (!response.ok)
+          throw new Error(await errorDetail(response, 'Delete failed'));
         return await response.json();
       },
       onSuccess: () => {
@@ -361,7 +382,8 @@ const useRefineNotes = () => {
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(data),
       });
-      if (!response.ok) throw new Error('Refinement failed');
+      if (!response.ok)
+        throw new Error(await errorDetail(response, 'Refinement failed'));
       return await response.json();
     },
   });
@@ -384,7 +406,8 @@ const useExtractEntityNotes = () => {
         headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(data),
       });
-      if (!response.ok) throw new Error('Extraction failed');
+      if (!response.ok)
+        throw new Error(await errorDetail(response, 'Extraction failed'));
       return await response.json();
     },
   });

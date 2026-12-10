@@ -155,7 +155,7 @@ All business objects inherit from `planning.Object`:
 - **Providers**: `ai/providers/` contains `AnthropicProvider`, `OpenAIProvider`, `OllamaProvider` (all extend `BaseProvider`)
 - **Registry**: `PROVIDER_REGISTRY` dict and `get_provider(provider_type, api_key, base_url, model)` factory function in `ai/providers/__init__.py`
 - **GUI Service**: `AICompletionService` in `ai/service.py` — singleton, lazy-imported to avoid PySide6 dependency in web mode
-- **Web Endpoints**: `web/ai_api.py` exposes AI completion endpoints for the web frontend — stateless, provider credentials are passed in every request body
+- **Web Endpoints**: `web/ai_api.py` exposes AI completion endpoints for the web frontend — stateless, provider credentials are passed in every request body. Like the rest of `/api`, they require the Bearer token (an `api_key` of `$NAME` is read from the server's environment)
 - **Configuration**: `AgentConfig` objects stored in DB provide per-user provider settings
 
 ### Web Authentication
@@ -169,7 +169,8 @@ All business objects inherit from `planning.Object`:
 
 - `web/storage.py` provides `LocalStorage` and `S3Storage` backends
 - Factory function `get_storage()` selects backend based on config
-- Profile pictures stored in `uploads/profile_pictures/`
+- Profile pictures stored in `uploads/profile_pictures/`; a picture's extension comes from its checked content type, never from the uploaded file name
+- Local files are only read, written or deleted inside the upload directory (`resolve_upload_path`); each backend's `key_from_url` turns a saved picture's URL back into its key
 - S3 configurable via `CM_s3_*` environment variables
 
 ## Frontend Architecture (Web Mode)
@@ -280,7 +281,7 @@ class Character(Object):
 
 ### `from_pydantic` Idempotency
 
-Every SQLAlchemy `from_pydantic` first checks if the object already exists before inserting. This makes it safe to call multiple times and simplifies upsert-style flows. `to_pydantic()` requires an explicit `session` because `obj_id()` on `ObjectBase` performs a manual `select(ObjectID)` query rather than relying on SQLAlchemy lazy-loading.
+Every SQLAlchemy `from_pydantic` first checks if the object already exists before inserting. This makes it safe to call multiple times and simplifies upsert-style flows. Because it returns a stored object unchanged, an object that embeds others (`Arc.segments`, a `CampaignPlan`'s contents) updates them with `_upsert` in its `update_from_pydantic`, so an edit made inside the embedding object is saved. A new member (a placeholder ID such as `R-000000`) is first given a fresh ID of its model's own type by `_upsert`, because not every `from_pydantic` generates a missing ID (`Rule.from_pydantic` refuses one). `to_pydantic()` requires an explicit `session` because `obj_id()` on `ObjectBase` performs a manual `select(ObjectID)` query rather than relying on SQLAlchemy lazy-loading.
 
 ### Session Management
 
@@ -290,9 +291,11 @@ Every SQLAlchemy `from_pydantic` first checks if the object already exists befor
 
 1. **Automatic Sessions**: All API functions create sessions automatically via the `@perform_w_session` decorator
 2. **Error Handling**: Database errors trigger automatic rollback of the transaction
-3. **Transaction Boundaries**: Top-level API functions commit by default, internal helpers don't
+3. **Transaction Boundaries**: `@perform_w_session` commits only a session it created itself, and only when the call did not pass `auto_commit=False`. A call that passes `session` is never committed by the decorator: whoever owns the session (usually `transaction()`) commits it
 4. **Manual Transactions**: Use the `transaction()` context manager for multi-step operations
 5. **Parameter Name**: All functions use `session` (not `_session`) for consistency
+
+**`auto_commit` defaults in signatures are ignored.** The decorator takes `auto_commit` out of the call's keyword arguments (`kwargs.pop("auto_commit", True)`) before calling the function, so the function never receives it and a default declared in its own signature has no effect. For example, `_generate_id(...)` called with no `session` and no `auto_commit` commits, despite its `auto_commit: bool = False`. A call with `auto_commit=False` and no `session` closes its own session without committing, so its writes are lost.
 
 #### Usage Patterns
 
@@ -337,8 +340,8 @@ except SQLAlchemyError as e:
 
 1. Use `@perform_w_session` decorator
 2. Accept optional `session` parameter (NOT `_session`)
-3. Set `auto_commit=False` for internal helpers (prefix with `_`)
-4. Set `auto_commit=True` (default) for public API functions
+3. Internal helpers (prefix with `_`) are called with the caller's `session`, which is what keeps them from committing. An `auto_commit: bool = False` in their signature only documents this; the decorator ignores it (see above)
+4. Public API functions commit when called without a `session`, unless the call passes `auto_commit=False`
 5. Don't call `session.commit()` directly - let decorator handle it
 6. Let decorator handle rollback on errors
 
@@ -348,7 +351,7 @@ except SQLAlchemyError as e:
 @perform_w_session
 def _internal_helper(
     obj_id: str, session: Session | None = None,
-    auto_commit: bool = False  # Default False for helpers
+    auto_commit: bool = False  # Documentation only: the decorator pops auto_commit (default True)
 ) -> SomeType:
     # Do work, no manual commit
     return result
@@ -362,9 +365,9 @@ def public_function(
     obj_id: str, session: Session | None = None,
     auto_commit: bool = True  # Default True for public API
 ) -> SomeType:
-    # Call helpers with auto_commit=False
+    # Pass the session on: the decorator commits only a session it created
     result = _internal_helper(obj_id, session=session, auto_commit=False)
-    # Decorator handles commit
+    # Decorator commits here if it created the session and auto_commit was not passed as False
     return result
 ```
 

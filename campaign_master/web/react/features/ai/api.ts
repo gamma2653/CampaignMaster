@@ -2,6 +2,7 @@
  * API functions for AI endpoints.
  */
 
+import { getAuthToken } from '../../auth';
 import type {
   CompletionRequest,
   CompletionResponse,
@@ -14,6 +15,18 @@ import type {
 const AI_API_BASE = '/api/ai';
 
 /**
+ * Request headers with the signed-in user's token: the AI endpoints require it.
+ */
+function aiHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  const token = getAuthToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+/**
  * Request AI text completion.
  */
 export async function requestCompletion(
@@ -21,7 +34,7 @@ export async function requestCompletion(
 ): Promise<CompletionResponse> {
   const response = await fetch(`${AI_API_BASE}/complete`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: aiHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(request),
   });
 
@@ -47,7 +60,7 @@ export async function testConnection(
 ): Promise<TestConnectionResponse> {
   const response = await fetch(`${AI_API_BASE}/test`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: aiHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(request),
   });
 
@@ -68,7 +81,9 @@ export async function testConnection(
  * List available AI providers.
  */
 export async function listProviders(): Promise<ProviderInfo[]> {
-  const response = await fetch(`${AI_API_BASE}/providers`);
+  const response = await fetch(`${AI_API_BASE}/providers`, {
+    headers: aiHeaders(),
+  });
 
   if (!response.ok) {
     throw new Error('Failed to fetch providers');
@@ -81,7 +96,9 @@ export async function listProviders(): Promise<ProviderInfo[]> {
  * List available models for a provider.
  */
 export async function listModels(providerType: string): Promise<ModelInfo[]> {
-  const response = await fetch(`${AI_API_BASE}/models/${providerType}`);
+  const response = await fetch(`${AI_API_BASE}/models/${providerType}`, {
+    headers: aiHeaders(),
+  });
 
   if (!response.ok) {
     throw new Error('Failed to fetch models');

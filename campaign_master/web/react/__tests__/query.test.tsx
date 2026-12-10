@@ -352,6 +352,23 @@ describe('Mutation Hooks', () => {
       await waitFor(() => expect(result.current.isError).toBe(true));
       expect(result.current.error?.message).toBe('Update failed');
     });
+
+    it('should report the reason the server gives for refusing an update', async () => {
+      const reason = 'characters[0].inventory: I-000005 does not exist';
+      mockFetch.mockResolvedValueOnce({
+        ok: false,
+        json: () => Promise.resolve({ detail: reason }),
+      });
+
+      const { result } = renderHook(() => useUpdateCampaignPlan(), {
+        wrapper: createWrapper(),
+      });
+
+      result.current.mutate(createMockCampaign());
+
+      await waitFor(() => expect(result.current.isError).toBe(true));
+      expect(result.current.error?.message).toBe(reason);
+    });
   });
 
   describe('useDeleteCampaignPlan', () => {

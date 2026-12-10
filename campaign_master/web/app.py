@@ -94,6 +94,9 @@ async def index():
 # Any case that does not match an API route should return the index.html for SPA routing.
 # @app.get("/{full_path:path}")
 async def spa_router(full_path: str):
+    # An /api path that got here matched no endpoint: answer as the API does, not with the app's page.
+    if full_path == "api" or full_path.startswith("api/"):
+        raise fastapi.HTTPException(status_code=404, detail="Not Found")
     try:
         return fastapi.responses.FileResponse(get_resource_path("dist/index.html"))
     except Exception as e:

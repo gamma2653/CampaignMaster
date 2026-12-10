@@ -140,6 +140,9 @@ function RouteComponent() {
             setRefinedSessionNotes(data.refined_text);
           }
         },
+        onError: (err) => {
+          alert(`Refinement error: ${err.message}`);
+        },
       },
     );
   };
