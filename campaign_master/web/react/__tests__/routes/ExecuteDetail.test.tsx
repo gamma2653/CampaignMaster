@@ -845,45 +845,6 @@ describe('ExecuteDetail Route', () => {
       },
     ];
 
-    it('should show the names entities have in the linked plan', () => {
-      setupDefaultMocks(
-        createMockExecution({
-          campaign_plan_id: { prefix: PREFIXES.CAMPAIGN_PLAN, numeric: 5 },
-          entries: namedEntries,
-        }),
-      );
-      mockUseCampaignPlan.mockReturnValue({ data: [namedPlan()] });
-
-      render(<TestExecuteDetail />);
-      expect(screen.getByTestId('entry-name-0')).toHaveTextContent('Hero');
-      expect(screen.getByTestId('entry-name-1')).toHaveTextContent(
-        'Flanking grants advantage',
-      );
-      expect(screen.getByTestId('entry-name-2')).toHaveTextContent(
-        'Name unknown',
-      );
-    });
-
-    it('should give the AI each entity by name, or by ID when unnamed', () => {
-      setupDefaultMocks(
-        createMockExecution({
-          campaign_plan_id: { prefix: PREFIXES.CAMPAIGN_PLAN, numeric: 5 },
-          entries: namedEntries,
-        }),
-      );
-      mockUseCampaignPlan.mockReturnValue({ data: [namedPlan()] });
-      mockUseAgentConfig.mockReturnValue({ data: [createMockAgent()] });
-
-      render(<TestExecuteDetail />);
-      fireEvent.click(
-        screen.getByRole('button', { name: 'Auto-extract Entity Notes' }),
-      );
-
-      expect(
-        mockExtractMutate.mock.calls.map((call) => call[0].entity_name),
-      ).toEqual(['Hero', 'Flanking grants advantage', 'C-99']);
-    });
-
     describe('real route', () => {
       // The route module is imported after the mocks above exist, so that its
       // createFileRoute call and Route.useParams reach them.

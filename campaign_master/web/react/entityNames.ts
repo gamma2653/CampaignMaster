@@ -18,7 +18,11 @@ export function entityDisplayName(entity: {
 }): string {
   for (const value of [entity.name, entity.title, entity.description]) {
     if (typeof value === 'string' && value.trim()) {
-      const line = value.trim().split(/\r?\n/)[0].trim();
+      // The line breaks Python's str.splitlines() knows, so both apps agree.
+      const line = value
+        .trim()
+        .split(/\r\n|[\n\r\v\f\u0085  ]/)[0]
+        .trim();
       return line.length > DISPLAY_NAME_MAX
         ? `${line.slice(0, DISPLAY_NAME_MAX - 3).trimEnd()}...`
         : line;

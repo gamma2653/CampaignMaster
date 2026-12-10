@@ -53,6 +53,12 @@ describe('entityDisplayName', () => {
     ).toBe('Flanking grants advantage');
   });
 
+  it('ends the first line at a lone carriage return, as Python does', () => {
+    expect(entityDisplayName({ description: 'Flanking\rMelee only' })).toBe(
+      'Flanking',
+    );
+  });
+
   it('shortens a long description', () => {
     const name = entityDisplayName({ description: 'x'.repeat(100) });
     expect(name).toHaveLength(DISPLAY_NAME_MAX);
