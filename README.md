@@ -99,6 +99,15 @@ This builds the frontend (if needed) and starts the FastAPI server with uvicorn.
 
 A flag that is given wins over its environment variable.
 
+### Reviewing completed story points
+
+During a session, each tracked entity has a status (Not Encountered, In Progress, Completed, Skipped) in the session's Entity Tracking. On the plan side you can see which of a plan's story points have been completed:
+
+- **Web:** open a plan and choose **Completed story points** (`/campaign/plan/<id>/completed`).
+- **GUI:** with a plan open, choose **Plan > Completed Story Points...** (`Ctrl+Shift+P`).
+
+The view lists, in the plan's order, every story point that a session linked to the plan marked Completed. Each one shows the sessions that marked it (earliest first, sessions without a date last), their dates and the notes taken for the point. A point counts as completed once any linked session marks it so. Sessions linked to another plan, and entries for points no longer in the plan, are not shown. A session can only be linked to a plan that has been saved.
+
 ## Testing
 
 ### Python Tests
