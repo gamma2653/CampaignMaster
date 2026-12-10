@@ -10,7 +10,11 @@ import {
   useAgentConfig,
 } from '../../../query';
 import { PREFIXES, PREFIX_TO_NAME } from '../../../schemas';
-import { idKey, planEntityNames } from '../../../entityNames';
+import {
+  idKey,
+  planEntityNames,
+  UNKNOWN_NAME_HINT,
+} from '../../../entityNames';
 import type {
   CampaignExecution,
   ExecutionEntry,
@@ -422,7 +426,12 @@ function RouteComponent() {
                   </span>
                   <span className="font-medium">
                     {entityNames.get(idKey(entry.entity_id)) ?? (
-                      <span className="text-gray-500 italic">Name unknown</span>
+                      <span
+                        className="text-gray-500 italic"
+                        title={UNKNOWN_NAME_HINT}
+                      >
+                        Name unknown
+                      </span>
                     )}
                   </span>
                   <span className="font-mono text-sm text-gray-400">

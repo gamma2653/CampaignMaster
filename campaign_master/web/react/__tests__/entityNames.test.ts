@@ -79,6 +79,13 @@ describe('entityDisplayName', () => {
     expect(name.endsWith('...')).toBe(true);
   });
 
+  it('counts characters, not UTF-16 units, when it shortens a name', () => {
+    const smile = String.fromCodePoint(0x1f642);
+    expect(entityDisplayName({ name: smile.repeat(70) })).toBe(
+      `${smile.repeat(DISPLAY_NAME_MAX - 3)}...`,
+    );
+  });
+
   it('is empty when there is nothing to show', () => {
     expect(entityDisplayName({})).toBe('');
     expect(entityDisplayName({ description: '   ' })).toBe('');

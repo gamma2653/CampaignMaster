@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import { PREFIXES } from '../../schemas';
-import { idKey, planEntityNames } from '../../entityNames';
+import { idKey, planEntityNames, UNKNOWN_NAME_HINT } from '../../entityNames';
 import type {
   CampaignExecution,
   CampaignPlan,
@@ -873,6 +873,10 @@ describe('ExecuteDetail Route', () => {
           screen.getByText('Flanking grants advantage'),
         ).toBeInTheDocument();
         expect(screen.getAllByText('Name unknown')).toHaveLength(1);
+        expect(screen.getByText('Name unknown')).toHaveAttribute(
+          'title',
+          UNKNOWN_NAME_HINT,
+        );
       });
 
       it('names the entries Populate from Plan adds', () => {

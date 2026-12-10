@@ -34,6 +34,11 @@ class TestEntityDisplayName:
         assert len(name) == executing.DISPLAY_NAME_MAX
         assert name.endswith("...")
 
+    def test_shortening_counts_characters(self):
+        smile = "\U0001F642"
+        character = planning.Character(obj_id=_id("C", 3), name=smile * 70)
+        assert executing.entity_display_name(character) == smile * (executing.DISPLAY_NAME_MAX - 3) + "..."
+
     def test_plan_title(self):
         plan = planning.CampaignPlan(obj_id=_id("CampPlan", 1), title="The Curse of the Mill")
         assert executing.entity_display_name(plan) == "The Curse of the Mill"
