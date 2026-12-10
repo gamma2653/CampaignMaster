@@ -87,9 +87,7 @@ def _require_existing_plan_references(
             _require_existing_references([seg.start], f"{field}.start", proto_user_id, session=session)
             _require_existing_references([seg.end], f"{field}.end", proto_user_id, session=session)
     for i, char in enumerate(plan.characters):
-        _require_existing_references(
-            list(char.inventory), f"characters[{i}].inventory", proto_user_id, session=session
-        )
+        _require_existing_references(list(char.inventory), f"characters[{i}].inventory", proto_user_id, session=session)
         _require_existing_references(
             list(char.storylines), f"characters[{i}].storylines", proto_user_id, session=session
         )
