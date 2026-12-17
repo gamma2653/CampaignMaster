@@ -538,6 +538,22 @@ class TestClearingAndDeleting:
         assert content_api.retrieve_object(location.obj_id) is None
         assert self._coord_rows() == 0
 
+    def test_location_coords_can_be_cleared_through_a_plan(self, db_session):
+        """The plan editors save a location inside its plan, not by itself."""
+        plan = content_api.create_object(planning.CampaignPlan)
+        location = content_api.create_object(planning.Location)
+        location.coords = (1.0, 2.0)
+        plan.locations = [location]
+        content_api.update_object(plan)
+        assert content_api.retrieve_object(location.obj_id).coords == (1.0, 2.0)
+
+        location.coords = None
+        plan.locations = [location]
+        content_api.update_object(plan)
+
+        assert content_api.retrieve_object(plan.obj_id).locations[0].coords is None
+        assert self._coord_rows() == 0
+
     def test_deleting_an_objective_unlinks_its_points(self, db_session):
         objective = content_api.create_object(planning.Objective)
         point = content_api.create_object(planning.Point)
