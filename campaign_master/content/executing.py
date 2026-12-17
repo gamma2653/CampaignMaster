@@ -131,8 +131,8 @@ def completed_storypoints(
             completions.append(
                 StorypointCompletion(
                     execution_id=execution.obj_id,
-                    title=execution.title,
-                    session_date=execution.session_date,
+                    title=execution.title.strip(),
+                    session_date=execution.session_date.strip(),
                     notes=entry.refined_notes.strip() or entry.raw_notes.strip(),
                 )
             )

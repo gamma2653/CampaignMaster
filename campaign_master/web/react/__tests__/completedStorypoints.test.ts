@@ -159,6 +159,19 @@ describe('completedStorypoints', () => {
     ]);
   });
 
+  it('treats a blank title or date as none', () => {
+    const [completed] = completedStorypoints(createPlan(), [
+      session(1, [entry(1)], '  ', '  '),
+      session(2, [entry(1)], ' 2026-01-10 ', ' Session Two '),
+    ]);
+    expect(
+      completed.completions.map((c) => [c.title, c.sessionDate]),
+    ).toEqual([
+      ['Session Two', '2026-01-10'],
+      ['', ''],
+    ]);
+  });
+
   it('counts a point listed twice in one session once', () => {
     const [completed] = completedStorypoints(createPlan(), [
       session(1, [

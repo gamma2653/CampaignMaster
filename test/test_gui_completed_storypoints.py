@@ -36,7 +36,7 @@ if _gui_available:
     if "QT_QPA_PLATFORM" not in os.environ and not os.environ.get("DISPLAY"):
         os.environ["QT_QPA_PLATFORM"] = "offscreen"
 
-from PySide6 import QtWidgets
+from PySide6 import QtCore, QtWidgets
 
 from campaign_master.content import executing, planning
 
@@ -130,6 +130,25 @@ class TestCompletedStorypointsDialog:
         assert point_item.child(0).text(1) == NO_DATE_TEXT
         assert dialog.summary_label.text() == "Untitled Campaign: 1 of 1 story points completed"
 
+    def test_titles_and_notes_are_not_read_as_markup(self, qapp, plan, execution):
+        from campaign_master.gui.dialogs import CompletedStorypointsDialog
+
+        plan.title = "<b>Curse</b>"
+        execution.entries[0].refined_notes = "Found <i>the</i> key\nand left"
+        dialog = CompletedStorypointsDialog(plan, executing.completed_storypoints(plan, [execution]))
+
+        assert dialog.summary_label.textFormat() == QtCore.Qt.TextFormat.PlainText
+        session_item = dialog.tree.topLevelItem(0).child(0)
+        assert session_item.text(2) == "Found <i>the</i> key\nand left"
+        assert "Found &lt;i&gt;the&lt;/i&gt; key\nand left" in session_item.toolTip(2)
+
+    def test_session_without_notes_has_no_tooltip(self, qapp, plan, execution):
+        from campaign_master.gui.dialogs import CompletedStorypointsDialog
+
+        execution.entries[0].refined_notes = ""
+        dialog = CompletedStorypointsDialog(plan, executing.completed_storypoints(plan, [execution]))
+        assert dialog.tree.topLevelItem(0).child(0).toolTip(2) == ""
+
     def test_none_completed(self, qapp, plan):
         from campaign_master.gui.dialogs.completed_storypoints import NONE_COMPLETED_TEXT, CompletedStorypointsDialog
 
@@ -154,6 +173,20 @@ class TestCompletedStorypointsAction:
         from campaign_master.gui.main_window import CampaignMasterWindow
 
         window = CampaignMasterWindow()
+        assert not window.completed_storypoints_action.isEnabled()
+
+    @patch("campaign_master.gui.main_window.CampaignExecutionEdit", QtWidgets.QWidget)
+    @patch("campaign_master.gui.main_window.CampaignPlanEdit", QtWidgets.QWidget)
+    @patch("campaign_master.gui.main_window.content_api")
+    def test_enabled_for_a_plan_and_disabled_for_a_session(self, mock_api, qapp):
+        mock_api.retrieve_objects.return_value = []
+        from campaign_master.gui.main_window import CampaignMasterWindow
+
+        window = CampaignMasterWindow()
+        window.new_campaign()
+        assert window.completed_storypoints_action.isEnabled()
+
+        window.new_execution()
         assert not window.completed_storypoints_action.isEnabled()
 
     @patch("campaign_master.gui.main_window.content_api")

@@ -3,6 +3,8 @@ Dialog showing a campaign plan's completed story points: the points a session li
 plan marked Completed, each with those sessions.
 """
 
+from html import escape
+
 from PySide6 import QtCore, QtWidgets
 
 from campaign_master.content import executing, planning
@@ -28,6 +30,11 @@ def sessions_text(count: int) -> str:
     return f"Completed in {count} session" + ("" if count == 1 else "s")
 
 
+def notes_tooltip(notes: str) -> str:
+    """The notes as a tooltip: rich text, since Qt wraps no other kind, with the notes themselves escaped."""
+    return f'<p style="white-space: pre-wrap">{escape(notes)}</p>' if notes else ""
+
+
 class CompletedStorypointsDialog(QtWidgets.QDialog):
     """
     Lists the story points of a plan that a session linked to the plan marked Completed, in the
@@ -48,6 +55,8 @@ class CompletedStorypointsDialog(QtWidgets.QDialog):
         layout = QtWidgets.QVBoxLayout(self)
 
         self.summary_label = QtWidgets.QLabel(summary_text(plan, completed))
+        # A plan's title is the user's own text, never markup.
+        self.summary_label.setTextFormat(QtCore.Qt.TextFormat.PlainText)
         layout.addWidget(self.summary_label)
 
         self.tree = QtWidgets.QTreeWidget()
@@ -71,7 +80,7 @@ class CompletedStorypointsDialog(QtWidgets.QDialog):
                         completion.notes,
                     ]
                 )
-                session_item.setToolTip(2, completion.notes)
+                session_item.setToolTip(2, notes_tooltip(completion.notes))
                 session_item.setData(0, QtCore.Qt.ItemDataRole.UserRole, str(completion.execution_id))
                 point_item.addChild(session_item)
             self.tree.addTopLevelItem(point_item)

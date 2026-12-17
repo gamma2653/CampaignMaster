@@ -108,6 +108,7 @@ gui_hiddenimports = common_hiddenimports + [
     "campaign_master.gui.widgets.executing",
     "campaign_master.gui.dialogs",
     "campaign_master.gui.dialogs.agent_settings",
+    "campaign_master.gui.dialogs.completed_storypoints",
     # Campaign execution module
     "campaign_master.content.executing",
     # AI provider SDKs

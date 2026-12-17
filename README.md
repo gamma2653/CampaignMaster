@@ -106,7 +106,7 @@ During a session, each tracked entity has a status (Not Encountered, In Progress
 - **Web:** open a plan and choose **Completed story points** (`/campaign/plan/<id>/completed`).
 - **GUI:** with a plan open, choose **Plan > Completed Story Points...** (`Ctrl+Shift+P`).
 
-The view lists, in the plan's order, every story point that a session linked to the plan marked Completed. Each one shows the sessions that marked it (earliest first, sessions without a date last), their dates and the notes taken for the point. A point counts as completed once any linked session marks it so. Sessions linked to another plan, and entries for points no longer in the plan, are not shown. A session can only be linked to a plan that has been saved.
+The view lists, in the plan's order, every story point that a session linked to the plan marked Completed. Each one shows the sessions that marked it (earliest first, sessions without a date last), their dates and the notes taken for the point. A point counts as completed once any linked session marks it so. Sessions linked to another plan, and entries for points no longer in the plan, are not shown. A session can only be linked to a plan that has been saved, and the view reads saved sessions: a status you have not saved yet is not counted.
 
 ## Testing
 

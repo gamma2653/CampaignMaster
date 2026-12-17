@@ -57,8 +57,8 @@ export function completedStorypoints(
         continue;
       completions.push({
         executionId: execution.obj_id,
-        title: execution.title ?? '',
-        sessionDate: execution.session_date ?? '',
+        title: (execution.title ?? '').trim(),
+        sessionDate: (execution.session_date ?? '').trim(),
         notes:
           (entry.refined_notes ?? '').trim() || (entry.raw_notes ?? '').trim(),
       });

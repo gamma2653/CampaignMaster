@@ -111,6 +111,14 @@ class TestCompletedStorypoints:
         [point] = executing.completed_storypoints(_plan(), sessions)
         assert [c.execution_id.numeric for c in point.completions] == [3, 2, 4, 5, 1]
 
+    def test_blank_title_or_date_counts_as_none(self):
+        sessions = [
+            _session(1, [_entry(1)], date="  ", title="  "),
+            _session(2, [_entry(1)], date=" 2026-01-10 ", title=" Session Two "),
+        ]
+        [point] = executing.completed_storypoints(_plan(), sessions)
+        assert [(c.title, c.session_date) for c in point.completions] == [("Session Two", "2026-01-10"), ("", "")]
+
     def test_point_listed_twice_in_a_session_counts_once(self):
         sessions = [_session(1, [_entry(1, raw="first"), _entry(1, raw="second")])]
         [point] = executing.completed_storypoints(_plan(), sessions)
