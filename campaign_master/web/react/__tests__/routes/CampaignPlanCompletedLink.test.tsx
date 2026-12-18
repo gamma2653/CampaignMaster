@@ -49,6 +49,12 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@tanstack/react-form', () => ({
   createFieldMap: (defaultValues: unknown) => defaultValues,
   formOptions: (opts: unknown) => opts,
+  useStore: () => undefined,
+}));
+
+// The guard against leaving with unsaved changes needs a real router.
+vi.mock('../../features/shared/unsavedChanges', () => ({
+  useUnsavedChanges: () => ({ isDirty: false, markSaved: vi.fn() }),
 }));
 
 vi.mock('../../features/shared/components/ctx', () => ({

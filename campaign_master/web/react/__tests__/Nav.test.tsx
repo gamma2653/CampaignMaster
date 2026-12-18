@@ -58,6 +58,12 @@ vi.mock('../auth', () => ({
 }));
 
 // Mock AI context
+// Asking before unsaved changes are lost
+const mockConfirmDiscard = vi.fn();
+vi.mock('../features/shared/unsavedChanges', () => ({
+  confirmDiscardUnsavedChanges: () => mockConfirmDiscard(),
+}));
+
 vi.mock('../features/ai/AIContext', () => ({
   useAI: () => ({
     enabled: true,
@@ -87,6 +93,7 @@ describe('Navbar', () => {
       isPending: false,
     });
     vi.clearAllMocks();
+    mockConfirmDiscard.mockReturnValue(true);
   });
 
   it('should render the navbar', () => {
@@ -186,7 +193,20 @@ describe('Navbar', () => {
     // Simulate successful creation
     callbacks.onSuccess({ obj_id: { prefix: 'CampPlan', numeric: 123 } });
 
-    expect(mockNavigate).toHaveBeenCalledWith({ to: '/campaign/plan/123' });
+    expect(mockNavigate).toHaveBeenCalledWith({
+      to: '/campaign/plan/123',
+      ignoreBlocker: true,
+    });
+  });
+
+  it('asks before New Campaign leaves unsaved changes, and creates none when declined', () => {
+    mockConfirmDiscard.mockReturnValue(false);
+    renderNavbar();
+
+    fireEvent.click(screen.getByRole('button', { name: 'New Campaign' }));
+
+    expect(mockConfirmDiscard).toHaveBeenCalled();
+    expect(mockMutate).not.toHaveBeenCalled();
   });
 
   it('should show alert and invalidate on error', () => {

@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   useCampaignExecutionByID,
   useUpdateCampaignExecution,
@@ -15,6 +15,10 @@ import {
   planEntityNames,
   UNKNOWN_NAME_HINT,
 } from '../../../entityNames';
+import {
+  sameValues,
+  useUnsavedChanges,
+} from '../../../features/shared/unsavedChanges';
 import type {
   CampaignExecution,
   ExecutionEntry,
@@ -33,6 +37,19 @@ const STATUS_OPTIONS = [
   { value: 'completed', label: 'Completed' },
   { value: 'skipped', label: 'Skipped' },
 ];
+
+// The part of a stored session this page edits.
+function editableSession(ex: CampaignExecution) {
+  return {
+    campaign_plan_id: ex.campaign_plan_id,
+    title: ex.title,
+    session_date: ex.session_date,
+    raw_session_notes: ex.raw_session_notes,
+    refined_session_notes: ex.refined_session_notes,
+    refinement_mode: ex.refinement_mode,
+    entries: ex.entries,
+  };
+}
 
 function RouteComponent() {
   const { camp_id } = Route.useParams();
@@ -77,16 +94,49 @@ function RouteComponent() {
   );
   const entityNames = planEntityNames(linkedPlan);
 
+  // The session as edited here, against the session as stored.
+  const sessionValues = {
+    campaign_plan_id: campaignPlanId,
+    title,
+    session_date: sessionDate,
+    raw_session_notes: rawSessionNotes,
+    refined_session_notes: refinedSessionNotes,
+    refinement_mode: refinementMode,
+    entries,
+  };
+  const { markSaved } = useUnsavedChanges(
+    sessionValues,
+    ex ? editableSession(ex) : undefined,
+  );
+
+  // What the form was last filled with from the stored session, or saved as.
+  const filledRef = useRef<{
+    id: number;
+    values: ReturnType<typeof editableSession>;
+  } | null>(null);
+
+  // The session is fetched again after every save (and when it changes
+  // elsewhere). Refill the form only while nothing has been typed since it was
+  // filled or saved: never over edits, such as those typed while a save was in
+  // flight, which would otherwise be lost without a prompt.
   useEffect(() => {
-    if (ex) {
-      setTitle(ex.title);
-      setSessionDate(ex.session_date);
-      setCampaignPlanId(ex.campaign_plan_id);
-      setRawSessionNotes(ex.raw_session_notes);
-      setRefinedSessionNotes(ex.refined_session_notes);
-      setRefinementMode(ex.refinement_mode);
-      setEntries(ex.entries);
+    if (!ex) return;
+    const filled = filledRef.current;
+    if (
+      filled &&
+      filled.id === ex.obj_id.numeric &&
+      !sameValues(sessionValues, filled.values)
+    ) {
+      return;
     }
+    filledRef.current = { id: ex.obj_id.numeric, values: editableSession(ex) };
+    setTitle(ex.title);
+    setSessionDate(ex.session_date);
+    setCampaignPlanId(ex.campaign_plan_id);
+    setRawSessionNotes(ex.raw_session_notes);
+    setRefinedSessionNotes(ex.refined_session_notes);
+    setRefinementMode(ex.refinement_mode);
+    setEntries(ex.entries);
   }, [ex]);
 
   const getDefaultAgent = (): AgentConfig | undefined => {
@@ -96,23 +146,32 @@ function RouteComponent() {
 
   const handleSave = () => {
     if (!ex) return;
-    updateMutation.mutate({
-      obj_id: ex.obj_id,
-      campaign_plan_id: campaignPlanId,
-      title,
-      session_date: sessionDate,
-      raw_session_notes: rawSessionNotes,
-      refined_session_notes: refinedSessionNotes,
-      refinement_mode: refinementMode,
-      entries,
-    });
+    const saving = sessionValues;
+    const id = ex.obj_id.numeric;
+    // What the form was filled with when the save started.
+    const filled = filledRef.current;
+    updateMutation.mutate(
+      { obj_id: ex.obj_id, ...saving },
+      {
+        onSuccess: () => {
+          // Only for the form this save came from: once the form has been
+          // filled again (another session opened), what it holds is not this
+          // save's, and the next refetch must still not replace it.
+          if (filledRef.current !== filled) return;
+          filledRef.current = { id, values: saving };
+          markSaved(saving);
+        },
+      },
+    );
   };
 
   const handleDelete = () => {
     if (!ex) return;
     if (confirm('Delete this execution?')) {
       deleteMutation.mutate(ex.obj_id, {
-        onSuccess: () => navigate({ to: '/campaign/execute' }),
+        // Deleting discarded the session: leave without asking about it.
+        onSuccess: () =>
+          navigate({ to: '/campaign/execute', ignoreBlocker: true }),
       });
     }
   };

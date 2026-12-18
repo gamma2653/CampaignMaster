@@ -108,6 +108,24 @@ During a session, each tracked entity has a status (Not Encountered, In Progress
 
 The view lists, in the plan's order, every story point that a session linked to the plan marked Completed. Each one shows the sessions that marked it (earliest first, sessions without a date last), their dates and the notes taken for the point. A point counts as completed once any linked session marks it so. Sessions linked to another plan, and entries for points no longer in the plan, are not shown. A session can only be linked to a plan that has been saved, and the view reads saved sessions: a status you have not saved yet is not counted.
 
+### Unsaved changes (web)
+
+The web app asks before you leave a form that holds changes you have not saved. This covers the campaign plan, a story point (being edited or created), a session on Campaign Execute, an agent in AI Settings, and your profile (its account fields, and any password typed into Change Password).
+
+It asks:
+
+- when you follow a link or button inside the app;
+- in AI Settings, when you choose another agent or add one;
+- when you choose **New Campaign** or **Sign out**;
+- through the browser's own prompt, when you reload, close the tab or use a link that loads a new page.
+
+It does not ask:
+
+- when nothing differs from what is stored, including a change typed back to its stored value;
+- after a successful save or create;
+- after you delete the session you were editing;
+- when the app sends you to the login page.
+
 ## Testing
 
 ### Python Tests

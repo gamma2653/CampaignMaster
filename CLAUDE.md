@@ -205,6 +205,19 @@ File-based routing in `web/react/routes/`:
 - `features/shared/components/fields.tsx` — Reusable field components
 - `query.tsx` — Query hook factory pattern for TanStack Query
 
+### Unsaved Changes
+
+`features/shared/unsavedChanges.ts` guards every web form that holds typed work:
+
+- **`useUnsavedChanges(current, stored)`**: pass what the form holds and what is stored (`undefined` while loading), and call `markSaved(value)` when a save or create succeeds.
+  - Changes count as unsaved only while `current` differs (by content, `sameValues`) from both `stored` and the last saved value.
+  - In-app navigation is held by TanStack Router's `useBlocker` with a `confirm`; reload and tab close get a `beforeunload` prompt.
+- **`confirmDiscardUnsavedChanges()`**: for code outside a form (the navbar's New Campaign and Sign out, switching agents) to ask before it drops a form's changes.
+- **`ignoreBlocker: true`**: navigate with it where leaving is forced (the login redirect) or the user has already agreed.
+- **Refetches never replace edits**: a form filled from a query (the session page, agent settings) is refilled when the query returns again, after its own save or a change elsewhere, only while it still holds what it was last filled with or saved (`sameValues`). Edits typed while a save was in flight stay, and still count as unsaved. A save that ends after the form was filled again (another record opened) marks nothing saved.
+- **One form per record**: a page that builds a TanStack form from one record (the plan, a story point) creates it only once the record has loaded and keys it by the record's ID. Opening another record on the same route (back and forward) then starts a fresh form instead of keeping the last record's values.
+- **Route tests** mock the router, so they mock this module too, keeping the real `sameValues` (`importOriginal`) where the route uses it.
+
 ### Query Factory Pattern
 
 `web/react/query.tsx` uses factory functions to generate all CRUD hooks for every entity type, keeping the code DRY with full TypeScript types:

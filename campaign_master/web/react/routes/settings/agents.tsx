@@ -6,7 +6,7 @@
  * - Right: Configuration form for selected agent
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   Field,
@@ -30,6 +30,11 @@ import {
 } from '../../features/ai/hooks';
 import type { AgentConfig } from '../../features/ai/types';
 import { PREFIXES } from '../../schemas';
+import {
+  confirmDiscardUnsavedChanges,
+  sameValues,
+  useUnsavedChanges,
+} from '../../features/shared/unsavedChanges';
 
 export const Route = createFileRoute('/settings/agents')({
   component: AgentSettingsPage,
@@ -58,17 +63,48 @@ function AgentSettingsPage() {
   // Get models for selected provider
   const { data: models } = useModels(formData?.provider_type);
 
-  // Update form when selection changes
+  // What the form was last filled with from the stored agent, or saved as.
+  const filledRef = useRef<{
+    id: number;
+    values: Partial<AgentConfig>;
+  } | null>(null);
+
+  // Fill the form when the selection changes. The agents are fetched again
+  // after every save (and when they change elsewhere): then the form is
+  // refilled only while nothing has been typed since it was filled or saved,
+  // so edits typed while a save was in flight are not lost without a prompt.
   useEffect(() => {
     if (selectedAgent) {
+      const id = selectedAgent.obj_id.numeric;
+      const filled = filledRef.current;
+      if (filled && filled.id === id && !sameValues(formData, filled.values)) {
+        return;
+      }
+      filledRef.current = { id, values: { ...selectedAgent } };
       setFormData({ ...selectedAgent });
       setTestStatus(null);
     } else {
+      filledRef.current = null;
       setFormData(null);
     }
   }, [selectedAgent]);
 
+  // The agent as edited in the form, against the agent as stored.
+  const { markSaved } = useUnsavedChanges<Partial<AgentConfig> | null>(
+    formData,
+    selectedAgent,
+  );
+
+  // Selecting another agent replaces the form: ask before losing its edits.
+  const handleSelectAgent = (numeric: number) => {
+    if (numeric === selectedAgentId) return;
+    if (!confirmDiscardUnsavedChanges()) return;
+    setSelectedAgentId(numeric);
+  };
+
   const handleCreateAgent = () => {
+    // The new agent is selected once created, which replaces the form.
+    if (!confirmDiscardUnsavedChanges()) return;
     createMutation.mutate(
       {
         name: 'New Agent',
@@ -110,6 +146,10 @@ function AgentSettingsPage() {
 
   const handleSave = () => {
     if (!formData || !selectedAgent) return;
+    const saving = formData;
+    const id = selectedAgent.obj_id.numeric;
+    // What the form was filled with when the save started.
+    const filled = filledRef.current;
 
     updateMutation.mutate(
       {
@@ -127,6 +167,13 @@ function AgentSettingsPage() {
       },
       {
         onSuccess: () => {
+          // Only for the form this save came from: once the form has been
+          // filled again (another agent opened), what it holds is not this
+          // save's, and the refetch must still not replace it.
+          if (filledRef.current === filled) {
+            filledRef.current = { id, values: saving };
+            markSaved(saving);
+          }
           refetch();
         },
       },
@@ -196,7 +243,7 @@ function AgentSettingsPage() {
                 {agentList.map((agent) => (
                   <li key={agent.obj_id.numeric}>
                     <button
-                      onClick={() => setSelectedAgentId(agent.obj_id.numeric)}
+                      onClick={() => handleSelectAgent(agent.obj_id.numeric)}
                       className={`w-full text-left px-3 py-2 rounded ${
                         selectedAgentId === agent.obj_id.numeric
                           ? 'bg-blue-600'

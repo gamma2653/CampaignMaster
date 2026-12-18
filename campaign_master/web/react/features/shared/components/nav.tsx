@@ -30,6 +30,7 @@ import {
   clearAuthToken,
   useAuthenticatedImage,
 } from '../../../auth';
+import { confirmDiscardUnsavedChanges } from '../unsavedChanges';
 
 const navigation = [
   { name: 'My Campaign Plans', href: '/campaign/plans', current: true },
@@ -49,17 +50,21 @@ export default function Navbar() {
   const { data: currentUser } = useCurrentUser();
   const profilePicUrl = useAuthenticatedImage(currentUser?.profile_picture);
 
+  // Both leave the page: ask before losing unsaved changes, then go without
+  // asking again (signed out, the page could not save them anyway).
   const handleSignOut = () => {
+    if (!confirmDiscardUnsavedChanges()) return;
     logoutMutation.mutate(undefined, {
-      onSuccess: () => navigate({ to: '/login' }),
+      onSuccess: () => navigate({ to: '/login', ignoreBlocker: true }),
       onError: () => {
         clearAuthToken();
-        navigate({ to: '/login' });
+        navigate({ to: '/login', ignoreBlocker: true });
       },
     });
   };
 
   const handleCreateNew = async () => {
+    if (!confirmDiscardUnsavedChanges()) return;
     createMutation.mutate(
       {
         title: 'New Campaign',
@@ -76,7 +81,10 @@ export default function Navbar() {
       },
       {
         onSuccess: (newCampaign) => {
-          navigate({ to: `/campaign/plan/${newCampaign.obj_id.numeric}` });
+          navigate({
+            to: `/campaign/plan/${newCampaign.obj_id.numeric}`,
+            ignoreBlocker: true,
+          });
         },
         onError: (error) => {
           alert(`Failed to create campaign: ${error.message}`);

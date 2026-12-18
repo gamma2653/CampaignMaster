@@ -22,7 +22,8 @@ function RootComponent() {
 
   useEffect(() => {
     if (!hasToken && !isLoginPage) {
-      navigate({ to: '/login' });
+      // Forced: never held by a form's unsaved changes.
+      navigate({ to: '/login', ignoreBlocker: true });
     }
   }, [hasToken, isLoginPage, navigate]);
 

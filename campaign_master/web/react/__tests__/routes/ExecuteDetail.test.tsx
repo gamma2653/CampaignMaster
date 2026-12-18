@@ -50,6 +50,22 @@ vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => mockNavigate,
 }));
 
+// The guard against leaving with unsaved changes needs a real router; here it
+// is a spy, to check what the page gives it.
+const mockMarkSaved = vi.fn();
+const mockUseUnsavedChanges = vi.fn();
+
+vi.mock('../../features/shared/unsavedChanges', async (importOriginal) => ({
+  // The real comparison, which the page uses on its own.
+  sameValues: (
+    await importOriginal<
+      typeof import('../../features/shared/unsavedChanges')
+    >()
+  ).sameValues,
+  useUnsavedChanges: (current: unknown, stored: unknown) =>
+    mockUseUnsavedChanges(current, stored),
+}));
+
 const STATUS_OPTIONS = [
   { value: 'not_encountered', label: 'Not Encountered' },
   { value: 'in_progress', label: 'In Progress' },
@@ -495,6 +511,10 @@ function setupDefaultMocks(execution?: CampaignExecution) {
   mockUseExtractEntityNotes.mockReturnValue({
     mutate: mockExtractMutate,
     isPending: false,
+  });
+  mockUseUnsavedChanges.mockReturnValue({
+    isDirty: false,
+    markSaved: mockMarkSaved,
   });
 }
 
@@ -1026,6 +1046,168 @@ describe('ExecuteDetail Route', () => {
       expect(
         screen.getByRole('button', { name: 'Auto-extract Entity Notes' }),
       ).toBeDisabled();
+    });
+  });
+
+  describe('unsaved changes (real route)', () => {
+    let RealExecuteDetail: React.ComponentType;
+
+    beforeAll(async () => {
+      const mod = await import('../../routes/campaign/execute/$camp_id');
+      RealExecuteDetail = (
+        mod.Route as unknown as { component: React.ComponentType }
+      ).component;
+    });
+
+    const storedSession = (ex: CampaignExecution) => ({
+      campaign_plan_id: ex.campaign_plan_id,
+      title: ex.title,
+      session_date: ex.session_date,
+      raw_session_notes: ex.raw_session_notes,
+      refined_session_notes: ex.refined_session_notes,
+      refinement_mode: ex.refinement_mode,
+      entries: ex.entries,
+    });
+
+    it('compares the session as edited with the session as stored', () => {
+      const ex = createMockExecution();
+      setupDefaultMocks(ex);
+
+      render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+
+      expect(mockUseUnsavedChanges).toHaveBeenLastCalledWith(
+        { ...storedSession(ex), title: 'Renamed' },
+        storedSession(ex),
+      );
+    });
+
+    it('marks what it saved as saved once the save succeeds', () => {
+      const ex = createMockExecution();
+      setupDefaultMocks(ex);
+
+      render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      const [sent, callbacks] = mockUpdateMutate.mock.calls[0];
+      expect(sent).toEqual({
+        obj_id: ex.obj_id,
+        ...storedSession(ex),
+        title: 'Renamed',
+      });
+      expect(mockMarkSaved).not.toHaveBeenCalled();
+
+      callbacks.onSuccess();
+      expect(mockMarkSaved).toHaveBeenCalledWith({
+        ...storedSession(ex),
+        title: 'Renamed',
+      });
+    });
+
+    const refetched = (ex: CampaignExecution) =>
+      mockUseCampaignExecutionByID.mockReturnValue({
+        data: ex,
+        isLoading: false,
+        error: null,
+      });
+
+    it('keeps edits typed while the save was in flight when the session is fetched again', () => {
+      setupDefaultMocks(createMockExecution());
+
+      const { rerender } = render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.change(screen.getByDisplayValue('Renamed'), {
+        target: { value: 'Renamed again' },
+      });
+
+      act(() => {
+        mockUpdateMutate.mock.calls[0][1].onSuccess();
+      });
+      refetched(createMockExecution({ title: 'Renamed' }));
+      rerender(<RealExecuteDetail />);
+
+      expect(screen.getByDisplayValue('Renamed again')).toBeInTheDocument();
+    });
+
+    it('takes the session as fetched after a save when nothing was typed since', () => {
+      setupDefaultMocks(createMockExecution());
+
+      const { rerender } = render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      act(() => {
+        mockUpdateMutate.mock.calls[0][1].onSuccess();
+      });
+      refetched(
+        createMockExecution({
+          title: 'Renamed',
+          raw_session_notes: 'Changed elsewhere.',
+        }),
+      );
+      rerender(<RealExecuteDetail />);
+
+      expect(screen.getByDisplayValue('Renamed')).toBeInTheDocument();
+      expect(
+        screen.getByDisplayValue('Changed elsewhere.'),
+      ).toBeInTheDocument();
+    });
+
+    it('leaves another session alone when a save of the last one ends after it opened', () => {
+      setupDefaultMocks(createMockExecution());
+
+      const { rerender } = render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      // Another session opens on the same route before the save ends.
+      const second = {
+        obj_id: { prefix: PREFIXES.EXECUTION, numeric: 2 },
+        title: 'Second Session',
+      };
+      mockUseParams.mockReturnValue({ camp_id: '2' });
+      refetched(createMockExecution(second));
+      rerender(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Second Session'), {
+        target: { value: 'Second edited' },
+      });
+
+      act(() => {
+        mockUpdateMutate.mock.calls[0][1].onSuccess();
+      });
+      expect(mockMarkSaved).not.toHaveBeenCalled();
+
+      refetched(createMockExecution(second));
+      rerender(<RealExecuteDetail />);
+
+      expect(screen.getByDisplayValue('Second edited')).toBeInTheDocument();
+    });
+
+    it('leaves without asking about the session once it is deleted', () => {
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
+
+      render(<RealExecuteDetail />);
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+      const callbacks = mockDeleteMutate.mock.calls[0][1];
+      callbacks.onSuccess();
+
+      expect(mockNavigate).toHaveBeenCalledWith({
+        to: '/campaign/execute',
+        ignoreBlocker: true,
+      });
+      confirmSpy.mockRestore();
     });
   });
 
