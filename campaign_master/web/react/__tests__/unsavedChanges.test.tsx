@@ -51,7 +51,11 @@ const histories: Array<ReturnType<typeof createBrowserHistory>> = [];
 // The editor at '/', and another page to leave for, on a real router.
 // Browser history (jsdom's): memory history ignores blockers, so useBlocker
 // would never be asked there.
-function renderEditor(stored: Note | undefined = STORED) {
+// What is stored comes in an options object: an explicit undefined argument
+// would take a parameter's default value instead.
+function renderEditor(
+  { stored }: { stored: Note | undefined } = { stored: STORED },
+) {
   const rootRoute = createRootRoute({ component: () => <Outlet /> });
   const editorRoute = createRoute({
     getParentRoute: () => rootRoute,
@@ -197,7 +201,7 @@ describe('useUnsavedChanges', () => {
 
   it('counts nothing as unsaved while nothing is stored yet', async () => {
     const confirmSpy = vi.spyOn(window, 'confirm');
-    const router = renderEditor(undefined);
+    const router = renderEditor({ stored: undefined });
     await typeText('Typed text');
     expect(screen.getByText('No unsaved changes')).toBeInTheDocument();
 
