@@ -194,8 +194,7 @@ class TestEdgeCases:
         assert response.status_code == 200
 
         result = response.json()
-        assert result["coords"] is not None
-        assert len(result["coords"]) == 2
+        assert result["coords"] == [10.5, 20.5]
 
     def test_location_3d_coords(
         self,
@@ -213,8 +212,7 @@ class TestEdgeCases:
         assert response.status_code == 200
 
         result = response.json()
-        assert result["coords"] is not None
-        assert len(result["coords"]) == 3
+        assert result["coords"] == [10.5, 20.5, 30.5]
 
     def test_location_null_coords(
         self,
@@ -233,6 +231,43 @@ class TestEdgeCases:
 
         result = response.json()
         assert result["coords"] is None
+
+    def test_location_coords_can_be_changed_and_cleared(
+        self,
+        test_client: TestClient,
+        create_test_resource: Callable,
+    ):
+        """
+        Coordinates are a row of their own: an update changes them, and clearing them deletes the row.
+        Clearing used to be a 500: the row was unlinked rather than deleted, and its location_id cannot be NULL.
+        """
+        location = create_test_resource("location")
+        endpoint = f"/api/campaign/l/{location['obj_id']['numeric']}"
+        assert location["coords"] == [10.5, 20.5]
+
+        response = test_client.put(endpoint, json=dict(location, coords=[1.5, 2.5, 3.5]))
+        assert response.status_code == 200, response.text
+        assert test_client.get(endpoint).json()["coords"] == [1.5, 2.5, 3.5]
+
+        response = test_client.put(endpoint, json=dict(location, coords=None))
+        assert response.status_code == 200, response.text
+        assert response.json()["coords"] is None
+        assert test_client.get(endpoint).json()["coords"] is None
+
+    def test_a_location_with_coords_can_be_deleted(
+        self,
+        test_client: TestClient,
+        create_test_resource: Callable,
+    ):
+        """Deleting a location deletes its coordinates with it (this used to be a 500)."""
+        location = create_test_resource("location")
+        endpoint = f"/api/campaign/l/{location['obj_id']['numeric']}"
+        assert location["coords"] is not None
+
+        response = test_client.delete(endpoint)
+
+        assert response.status_code == 200, response.text
+        assert test_client.get(endpoint).status_code == 404
 
     def test_item_complex_properties(
         self,

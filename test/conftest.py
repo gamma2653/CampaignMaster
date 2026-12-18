@@ -11,18 +11,20 @@ from campaign_master.content import database
 from campaign_master.content.models import Base
 
 
-@pytest.fixture(scope="session")
+@pytest.fixture(scope="session", autouse=True)
 def test_engine() -> Iterator[Engine]:
     """
-    Session-scoped fixture that creates a test database engine.
+    Session-scoped fixture that makes an in-memory SQLite database the active one.
 
-    Uses in-memory SQLite for fast test execution.
-    The engine persists for the entire test session.
+    It is autouse, so no test can reach the real database (campaignmaster.db or DB_db_scheme), even one
+    without db_session: an Object built without an obj_id asks content.api for an ID, and the web app's
+    lifespan creates tables. The schema is created here, so such code finds empty tables.
     """
     engine = database.configure_test_database(
         db_scheme="sqlite:///:memory:",
         connect_args={"check_same_thread": False},
     )
+    Base.metadata.create_all(engine)
     yield engine
     database.reset_to_default_database()
 
@@ -32,13 +34,14 @@ def db_session(test_engine: Engine):
     """
     Function-scoped fixture that provides a clean database for each test.
 
-    Creates all tables before the test and drops them after.
-    This ensures complete test isolation.
+    Recreates all tables before the test, and again after it, so the next test (with or without this
+    fixture) starts from empty tables rather than from this test's data or a dropped schema.
     """
     Base.metadata.drop_all(test_engine)
     Base.metadata.create_all(test_engine)
     yield
     Base.metadata.drop_all(test_engine)
+    Base.metadata.create_all(test_engine)
 
 
 @pytest.fixture(scope="function")

@@ -5,6 +5,23 @@ from typing import Any, Callable
 import pytest
 from fastapi.testclient import TestClient
 
+from campaign_master.content import planning
+
+from .conftest import RESOURCE_CONFIGS
+
+
+def _assert_saved(result: dict[str, Any], sent: dict[str, Any]) -> None:
+    """Every field that was sent comes back as it was sent (obj_id aside: the server assigns it)."""
+    for field, value in sent.items():
+        if field == "obj_id":
+            continue
+        assert result[field] == value, f"{field}: sent {value!r}, got {result[field]!r}"
+
+
+def test_every_object_type_has_a_resource_config():
+    """Every type the API serves is run through these CRUD tests, so a new type cannot be left out."""
+    assert {config["prefix"] for config in RESOURCE_CONFIGS.values()} == set(planning.PREFIX_TO_OBJECT_TYPE)
+
 
 class TestListEndpoints:
     """Tests for LIST (GET all) endpoints."""
@@ -39,12 +56,8 @@ class TestListEndpoints:
         assert response.status_code == 200
 
         results = response.json()
-        assert len(results) == 2
-
-        # Verify both created resources are in the list
-        numerics = [r["obj_id"]["numeric"] for r in results]
-        assert created1["obj_id"]["numeric"] in numerics
-        assert created2["obj_id"]["numeric"] in numerics
+        # The list holds what was created, in ID order, as it was returned on creation
+        assert results == [created1, created2]
 
     def test_list_with_user_isolation(
         self,
@@ -110,8 +123,9 @@ class TestGetSingleEndpoints:
         for field in response_fields:
             assert field in result, f"Missing field: {field}"
 
-        # Verify the obj_id matches
+        # Verify the obj_id matches, and the stored resource is what creating it returned
         assert result["obj_id"]["numeric"] == numeric
+        assert result == created
 
     def test_get_nonexistent_resource_returns_404(
         self,
@@ -172,6 +186,7 @@ class TestCreateEndpoints:
         assert "numeric" in result["obj_id"]
         assert result["obj_id"]["prefix"] == resource_config["prefix"]
         assert result["obj_id"]["numeric"] > 0
+        _assert_saved(result, create_data)
 
     def test_create_assigns_sequential_ids(
         self,
@@ -228,10 +243,13 @@ class TestUpdateEndpoints:
         update_data["obj_id"] = {"prefix": prefix, "numeric": numeric}
 
         response = test_client.put(f"{endpoint}/{numeric}", json=update_data)
-        assert response.status_code == 200
+        assert response.status_code == 200, response.text
 
         result = response.json()
         assert result["obj_id"]["numeric"] == numeric
+        _assert_saved(result, update_data)
+        # The update was stored, not only echoed
+        assert test_client.get(f"{endpoint}/{numeric}").json() == result
 
     def test_update_nonexistent_returns_404(
         self,
@@ -270,6 +288,9 @@ class TestUpdateEndpoints:
         client2, _ = register_user("user_update_wrong", "user_update_wrong@example.com")
         response = client2.put(f"{endpoint}/{numeric}", json=update_data)
         assert response.status_code == 404
+
+        # The original user's resource is unchanged
+        assert test_client.get(f"{endpoint}/{numeric}").json() == created
 
 
 class TestDeleteEndpoints:

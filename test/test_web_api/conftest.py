@@ -5,7 +5,7 @@ from typing import Any, Callable
 import pytest
 from fastapi.testclient import TestClient
 
-# Resource configurations for all 10 resource types
+# Resource configurations for all 11 resource types
 RESOURCE_CONFIGS: dict[str, dict[str, Any]] = {
     "point": {
         "prefix": "P",
@@ -141,13 +141,14 @@ RESOURCE_CONFIGS: dict[str, dict[str, Any]] = {
             "name": "Test Location",
             "description": "A test location",
             "neighboring_locations": [],
-            "coords": None,  # coords with values fail due to missing LocationCoord.from_pydantic
+            # Real coordinates, so every test that updates or deletes a location carries a coordinate row too.
+            "coords": [10.5, 20.5],
         },
         "update_data": {
             "name": "Updated Location",
             "description": "An updated location",
             "neighboring_locations": [],
-            "coords": None,  # coords with values fail due to missing LocationCoord.from_pydantic
+            "coords": [1.0, 2.0, 3.0],
         },
         "response_fields": ["obj_id", "name", "description", "neighboring_locations", "coords"],
     },

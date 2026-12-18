@@ -1,4 +1,4 @@
-"""Tests for GUI execution widgets (ExecutionEntryEdit and CampaignExecutionEdit)."""
+"""Tests for GUI widgets: ExecutionEntryEdit, CampaignExecutionEdit, and the coordinates of LocationEdit."""
 
 import os
 import subprocess
@@ -395,6 +395,79 @@ class TestCampaignExecutionEdit:
 
         widget = CampaignExecutionEdit()
         assert widget.session_date.placeholderText() == "YYYY-MM-DD"
+
+
+class TestLocationEdit:
+    """Saving a location without coordinates deletes the stored ones, so a typo must not be read as none."""
+
+    def _widget(self, coords=(10.5, 20.5)):
+        from campaign_master.gui.widgets.planning import LocationEdit
+
+        return LocationEdit(planning.Location(obj_id=planning.ID(prefix="L", numeric=1), name="Keep", coords=coords))
+
+    def _type(self, widget, latitude: str, longitude: str, altitude: str):
+        widget._latitude.setText(latitude)
+        widget._longitude.setText(longitude)
+        widget._altitude.setText(altitude)
+
+    @pytest.mark.parametrize("coords", [None, (0.0, 0.0), (10.5, 20.5), (1.0, 2.0, 3.0)])
+    def test_untouched_coords_are_exported_unchanged(self, qapp, coords):
+        widget = self._widget(coords)
+        assert widget.form_problem() is None
+        assert widget.export_content().coords == coords
+
+    def test_emptied_fields_clear_the_coords(self, qapp):
+        widget = self._widget()
+        self._type(widget, "", " ", "")
+        assert widget.form_problem() is None
+        assert widget.export_content().coords is None
+
+    @pytest.mark.parametrize(
+        ("typed", "named"),
+        [
+            (("abc", "20.5", ""), "Latitude"),
+            (("10.5", "20,5", ""), "Longitude"),
+            (("10.5", "20.5", "high"), "Altitude"),
+            (("nan", "20.5", ""), "Latitude"),
+            (("10.5", "inf", ""), "Longitude"),
+            (("10.5", "", ""), "both"),
+            (("", "20.5", ""), "both"),
+            (("", "", "3"), "both"),
+        ],
+    )
+    def test_unreadable_coords_are_a_problem_not_none(self, qapp, typed, named):
+        widget = self._widget()
+        self._type(widget, *typed)
+
+        problem = widget.form_problem()
+        assert problem is not None
+        assert named in problem
+        with pytest.raises(ValueError):
+            widget.export_content()
+
+    def test_ok_keeps_the_dialog_open_until_the_coords_are_readable(self, qapp):
+        from campaign_master.gui.widgets.planning import _create_edit_dialog
+
+        parent = QtWidgets.QWidget()
+        widget = self._widget()
+        dialog = _create_edit_dialog(parent, "Edit Location", widget)
+        accepted = []
+        dialog.accepted.connect(lambda: accepted.append(True))
+        button_box = dialog.findChild(QtWidgets.QDialogButtonBox)
+        ok_button = button_box.button(QtWidgets.QDialogButtonBox.StandardButton.Ok)
+
+        widget._latitude.setText("abc")
+        with patch.object(QtWidgets.QMessageBox, "warning") as mock_warn:
+            ok_button.click()
+            mock_warn.assert_called_once()
+        assert accepted == []
+
+        widget._latitude.setText("11.5")
+        with patch.object(QtWidgets.QMessageBox, "warning") as mock_warn:
+            ok_button.click()
+            mock_warn.assert_not_called()
+        assert accepted == [True]
+        assert widget.export_content().coords == (11.5, 20.5)
 
 
 def _named_plan() -> planning.CampaignPlan:

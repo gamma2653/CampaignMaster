@@ -1,3 +1,4 @@
+import math
 from typing import TYPE_CHECKING, Any, Generic, Optional, TypeVar, cast
 
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -57,7 +58,8 @@ def _create_edit_dialog(
     Args:
         parent: Parent widget for the dialog.
         title: Dialog window title.
-        edit_widget: The edit widget to display inside the dialog.
+        edit_widget: The edit widget to display inside the dialog. If it has a form_problem() method, OK shows
+            the problem it returns and keeps the dialog open, so nothing typed is lost; None means no problem.
 
     Returns:
         Configured QDialog (not yet exec'd).
@@ -81,7 +83,16 @@ def _create_edit_dialog(
     button_box = QtWidgets.QDialogButtonBox(
         QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
     )
-    button_box.accepted.connect(dialog.accept)
+
+    def accept_if_valid():
+        form_problem = getattr(edit_widget, "form_problem", None)
+        problem = form_problem() if form_problem is not None else None
+        if problem:
+            QtWidgets.QMessageBox.warning(dialog, "Check the Form", problem)
+            return
+        dialog.accept()
+
+    button_box.accepted.connect(accept_if_valid)
     button_box.rejected.connect(dialog.reject)
     dialog_layout.addWidget(button_box)
 
@@ -1509,26 +1520,50 @@ class LocationEdit(QtWidgets.QWidget, ThemedWidget):
         main_layout.addWidget(container)
         self.setLayout(main_layout)
 
-    def export_content(self) -> planning.Location:
-        """Export the form data as a Location object."""
-        # Parse coordinates
-        coords = None
-        try:
-            lat_text = self._latitude.text().strip()
-            lon_text = self._longitude.text().strip()
-            alt_text = self._altitude.text().strip()
+    def _parse_coords(self) -> Optional[tuple[float, float] | tuple[float, float, float]]:
+        """
+        The coordinates typed in the form, or None when all three fields are empty.
 
-            if lat_text and lon_text:
-                lat = float(lat_text)
-                lon = float(lon_text)
-                if alt_text:
-                    alt = float(alt_text)
-                    coords = (lat, lon, alt)
-                else:
-                    coords = (lat, lon)
+        Raises ValueError, with a message for the user, for anything else that is not a full set of numbers.
+        Saving None deletes the stored coordinates, so a typo must not be read as None.
+        """
+        lat_text = self._latitude.text().strip()
+        lon_text = self._longitude.text().strip()
+        alt_text = self._altitude.text().strip()
+
+        if not (lat_text or lon_text or alt_text):
+            return None
+        if not (lat_text and lon_text):
+            raise ValueError("Enter both a latitude and a longitude, or leave all the coordinates empty.")
+
+        lat = self._parse_number("Latitude", lat_text)
+        lon = self._parse_number("Longitude", lon_text)
+        if alt_text:
+            return (lat, lon, self._parse_number("Altitude", alt_text))
+        return (lat, lon)
+
+    @staticmethod
+    def _parse_number(label: str, text: str) -> float:
+        """The finite number in text, or a ValueError naming the field (float() also accepts nan and inf)."""
+        try:
+            value = float(text)
         except ValueError:
-            # If parsing fails, leave coords as None
-            pass
+            value = math.nan
+        if not math.isfinite(value):
+            raise ValueError(f"{label} must be a number, such as 40.7128, not '{text}'.")
+        return value
+
+    def form_problem(self) -> Optional[str]:
+        """What must be corrected before the form can be saved, or None (see _create_edit_dialog)."""
+        try:
+            self._parse_coords()
+        except ValueError as e:
+            return str(e)
+        return None
+
+    def export_content(self) -> planning.Location:
+        """Export the form data as a Location object. Raises ValueError if form_problem() reports a problem."""
+        coords = self._parse_coords()
 
         return planning.Location(
             obj_id=self.obj_id.get_id(),  # type: ignore[arg-type]
