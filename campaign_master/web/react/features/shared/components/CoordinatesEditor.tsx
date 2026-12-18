@@ -22,20 +22,26 @@ const INPUTS: Array<[keyof CoordsText, string, string]> = [
  * - While the text cannot be read, onChange is given the current value again
  *   (the form keeps the last readable coordinates) and onProblemChange the
  *   message, which is shown once focus leaves the inputs.
+ * - refused is true once the form has refused a save for these coordinates.
+ *   From then on the message is shown even while focus is still in the
+ *   inputs (a save by Enter), so a refused save always says why.
  */
 export function CoordinatesEditor({
   value,
   onChange,
   onProblemChange,
+  refused = false,
 }: {
   value: Coords | null | undefined;
   onChange: (coords: Coords | null | undefined) => void;
   onProblemChange?: (problem: string | null) => void;
+  refused?: boolean;
 }) {
   const id = useId();
   const [text, setText] = useState<CoordsText>(() => coordsToText(value));
   const [lastValue, setLastValue] = useState(value);
   const [touched, setTouched] = useState(false);
+  if (refused && !touched) setTouched(true);
 
   // A value set from outside (a reset, a reload) replaces what is typed,
   // unless it is what the typing already reads as.

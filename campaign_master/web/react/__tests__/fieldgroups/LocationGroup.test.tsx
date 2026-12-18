@@ -16,6 +16,8 @@ const mockFieldValues: Record<string, unknown> = {
   description: 'Test Location Description',
   coords: [10, 20],
 };
+// The errors each field holds (field.state.meta.errors), by field name
+const mockFieldErrors: Record<string, unknown[]> = {};
 
 // Mock the context
 vi.mock('../../features/shared/components/ctx', () => ({
@@ -59,7 +61,10 @@ vi.mock('../../features/shared/components/ctx', () => ({
           };
 
           const mockField = {
-            state: { value: getValue() },
+            state: {
+              value: getValue(),
+              meta: { errors: mockFieldErrors[name] ?? [] },
+            },
             handleChange: mockFieldHandlers[name],
             IDDisplayField: () => (
               <span data-testid="id-display">
@@ -169,6 +174,9 @@ describe('LocationGroup', () => {
     mockFieldValues.coords = [10, 20];
     Object.keys(mockFieldHandlers).forEach(
       (key) => delete mockFieldHandlers[key],
+    );
+    Object.keys(mockFieldErrors).forEach(
+      (key) => delete mockFieldErrors[key],
     );
   });
 
@@ -293,6 +301,16 @@ describe('LocationGroup', () => {
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
       },
     );
+
+    it('shows the problem without a blur once a save is refused', () => {
+      mockFieldErrors['coords'] = ['refused'];
+      render(<LocationGroup />);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      type(/^Latitude/, '95');
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Latitude must be between -90 and 90',
+      );
+    });
 
     it('asks for both latitude and longitude', () => {
       render(<LocationGroup />);

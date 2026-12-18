@@ -103,6 +103,7 @@ export const LocationGroup = withFieldGroup({
                 value={field.state.value}
                 onChange={(coords) => field.handleChange(coords)}
                 onProblemChange={setCoordsProblem}
+                refused={field.state.meta.errors.length > 0}
               />
             )}
           </group.AppField>
