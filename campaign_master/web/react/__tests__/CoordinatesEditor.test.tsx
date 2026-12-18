@@ -5,8 +5,23 @@ import { CoordinatesEditor } from '../features/shared/components/CoordinatesEdit
 describe('CoordinatesEditor', () => {
   const latitude = () =>
     screen.getByLabelText(/^Latitude/) as HTMLInputElement;
+  const longitude = () =>
+    screen.getByLabelText(/^Longitude/) as HTMLInputElement;
   const type = (value: string) =>
     fireEvent.change(latitude(), { target: { value } });
+
+  it('waits until focus leaves all three inputs before showing a problem', () => {
+    render(<CoordinatesEditor value={null} onChange={vi.fn()} />);
+    type('40');
+    // Tab on to the longitude: the coordinates are still being typed
+    fireEvent.blur(latitude(), { relatedTarget: longitude() });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+    fireEvent.blur(longitude());
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Enter both a latitude and a longitude',
+    );
+  });
 
   it('shows the problem once a save is refused, without a blur', () => {
     const onChange = vi.fn();

@@ -71,7 +71,15 @@ export function CoordinatesEditor({
   const shownProblem = touched ? problem : null;
   const problemId = `${id}-problem`;
   return (
-    <div className="flex flex-col" onBlur={() => setTouched(true)}>
+    <div
+      className="flex flex-col"
+      onBlur={(e) => {
+        // Moving between the three inputs is not leaving them
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setTouched(true);
+        }
+      }}
+    >
       {INPUTS.map(([part, label, placeholder]) => (
         <div key={part} className="flex flex-row">
           <label htmlFor={`${id}-${part}`} className="p-2 font-bold">
