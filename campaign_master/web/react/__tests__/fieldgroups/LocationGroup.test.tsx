@@ -1,10 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { PREFIXES } from '../../schemas';
 
 // Mock field values and handlers
 const mockFieldHandlers: Record<string, ReturnType<typeof vi.fn>> = {};
+// The validators each field was given, by field name
+const mockFieldValidators: Record<
+  string,
+  { onSubmit?: () => string | undefined } | undefined
+> = {};
 const mockFieldValues: Record<string, unknown> = {
   obj_id: { prefix: PREFIXES.LOCATION, numeric: 1 },
   name: 'Test Location',
@@ -27,10 +32,13 @@ vi.mock('../../features/shared/components/ctx', () => ({
         AppField: ({
           children,
           name,
+          validators,
         }: {
           children: (field: unknown) => React.ReactNode;
           name: string;
+          validators?: { onSubmit?: () => string | undefined };
         }) => {
+          mockFieldValidators[name] = validators;
           if (!mockFieldHandlers[name]) {
             mockFieldHandlers[name] = vi.fn();
           }
@@ -178,8 +186,8 @@ describe('LocationGroup', () => {
       expect(defaultValues.description).toBe('');
     });
 
-    it('should have default 2D coordinates', () => {
-      expect(defaultValues.coords).toEqual([0, 0]);
+    it('should start a new location without coordinates', () => {
+      expect(defaultValues.coords).toBeNull();
     });
   });
 
@@ -214,17 +222,86 @@ describe('LocationGroup', () => {
     });
   });
 
-  describe('altitude field', () => {
-    it('should not render altitude field for 2D coordinates', () => {
-      mockFieldValues.coords = [10, 20];
+  describe('coordinates editor', () => {
+    const input = (label: RegExp) =>
+      screen.getByLabelText(label) as HTMLInputElement;
+    const type = (label: RegExp, value: string) =>
+      fireEvent.change(input(label), { target: { value } });
+    const saved = () => mockFieldHandlers['coords'];
+
+    it('shows the stored coordinates, and an empty altitude for 2D ones', () => {
       render(<LocationGroup />);
-      expect(screen.queryByText('Altitude:')).not.toBeInTheDocument();
+      expect(input(/^Latitude/).value).toBe('10');
+      expect(input(/^Longitude/).value).toBe('20');
+      expect(input(/^Altitude/).value).toBe('');
     });
 
-    it('should render altitude field for 3D coordinates', () => {
+    it('always offers the altitude, so it can be added', () => {
+      render(<LocationGroup />);
+      type(/^Altitude/, '100');
+      expect(saved()).toHaveBeenLastCalledWith([10, 20, 100]);
+    });
+
+    it('removes the altitude when it is emptied', () => {
       mockFieldValues.coords = [10, 20, 100];
       render(<LocationGroup />);
-      expect(screen.getByText('Altitude:')).toBeInTheDocument();
+      expect(input(/^Altitude/).value).toBe('100');
+      type(/^Altitude/, '');
+      expect(saved()).toHaveBeenLastCalledWith([10, 20]);
+    });
+
+    it('clears the coordinates when all three are emptied', () => {
+      render(<LocationGroup />);
+      type(/^Latitude/, '');
+      type(/^Longitude/, ' ');
+      expect(saved()).toHaveBeenLastCalledWith(null);
+    });
+
+    it('shows empty fields for a location without coordinates', () => {
+      mockFieldValues.coords = null;
+      render(<LocationGroup />);
+      expect(input(/^Latitude/).value).toBe('');
+      type(/^Latitude/, '1.5');
+      type(/^Longitude/, '-2');
+      expect(saved()).toHaveBeenLastCalledWith([1.5, -2]);
+    });
+
+    it.each([
+      ['-', 'Latitude must be a number'],
+      ['abc', 'Latitude must be a number'],
+      ['1e999', 'Latitude must be a number'],
+      ['95', 'Latitude must be between -90 and 90'],
+    ])(
+      'keeps the stored value and refuses the save for %j',
+      (typed, message) => {
+        render(<LocationGroup />);
+        type(/^Latitude/, typed);
+
+        expect(saved()).toHaveBeenLastCalledWith([10, 20]);
+        expect(mockFieldValidators['coords']?.onSubmit?.()).toBe(
+          expect.stringContaining(message) as unknown as string,
+        );
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+
+        fireEvent.blur(input(/^Latitude/));
+        expect(screen.getByRole('alert')).toHaveTextContent(message);
+        expect(input(/^Latitude/)).toHaveAttribute('aria-invalid', 'true');
+
+        type(/^Latitude/, '12');
+        expect(saved()).toHaveBeenLastCalledWith([12, 20]);
+        expect(mockFieldValidators['coords']?.onSubmit?.()).toBeUndefined();
+        expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      },
+    );
+
+    it('asks for both latitude and longitude', () => {
+      render(<LocationGroup />);
+      type(/^Longitude/, '');
+      fireEvent.blur(input(/^Longitude/));
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        'Enter both a latitude and a longitude',
+      );
+      expect(saved()).toHaveBeenLastCalledWith([10, 20]);
     });
   });
 });

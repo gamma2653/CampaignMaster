@@ -1524,7 +1524,8 @@ class LocationEdit(QtWidgets.QWidget, ThemedWidget):
         """
         The coordinates typed in the form, or None when all three fields are empty.
 
-        Raises ValueError, with a message for the user, for anything else that is not a full set of numbers.
+        Raises ValueError, with a message for the user, for anything else that is not a full set of numbers, and
+        for coordinates the model refuses (planning.coords_problem, e.g. a latitude beyond 90).
         Saving None deletes the stored coordinates, so a typo must not be read as None.
         """
         lat_text = self._latitude.text().strip()
@@ -1538,9 +1539,13 @@ class LocationEdit(QtWidgets.QWidget, ThemedWidget):
 
         lat = self._parse_number("Latitude", lat_text)
         lon = self._parse_number("Longitude", lon_text)
-        if alt_text:
-            return (lat, lon, self._parse_number("Altitude", alt_text))
-        return (lat, lon)
+        coords: tuple[float, float] | tuple[float, float, float] = (
+            (lat, lon, self._parse_number("Altitude", alt_text)) if alt_text else (lat, lon)
+        )
+        problem = planning.coords_problem(coords)
+        if problem:
+            raise ValueError(problem)
+        return coords
 
     @staticmethod
     def _parse_number(label: str, text: str) -> float:

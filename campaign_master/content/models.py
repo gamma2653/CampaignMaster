@@ -989,11 +989,42 @@ class LocationCoord(Base):
     longitude: Mapped[float] = mapped_column()
     altitude: Mapped[float | None] = mapped_column()
 
-    def to_pydantic(self, session: Session | None = None) -> tuple[float, float] | tuple[float, float, float]:
-        """Convert to Pydantic tuple representation."""
+    def to_pydantic(self, session: Session | None = None) -> tuple[float, float] | tuple[float, float, float] | None:
+        """
+        Convert to Pydantic tuple representation, or None for a stored row the model refuses.
+
+        A row written before coordinates were checked (planning.coords_problem) can hold an infinity or a
+        latitude or longitude out of range. It is read with a warning, so that the location, and the plan holding
+        it, stay readable: an altitude that is the only bad value is dropped, anything else reads as no
+        coordinates. The row is left as it is until the location is saved again.
+        """
+        coords = (self.latitude, self.longitude)
         if self.altitude is not None:
-            return (self.latitude, self.longitude, self.altitude)
-        return (self.latitude, self.longitude)
+            with_altitude = (self.latitude, self.longitude, self.altitude)
+            problem = planning.coords_problem(with_altitude)
+            if problem is None:
+                return with_altitude
+            if planning.coords_problem(coords) is None:
+                logger.warning("Stored location coordinates %s are not valid (%s); the altitude is ignored", with_altitude, problem)
+                return coords
+        problem = planning.coords_problem(coords)
+        if problem:
+            logger.warning("Stored location coordinates %s are not valid (%s); they are read as none", coords, problem)
+            return None
+        return coords
+
+    @staticmethod
+    def columns(coords: tuple[float, ...]) -> tuple[float, float, float | None]:
+        """
+        The latitude, longitude and altitude to store for coords.
+
+        Raises ValueError for coordinates planning.coords_problem refuses: a Location whose coords were assigned
+        after it was built has not been validated again.
+        """
+        problem = planning.coords_problem(coords)
+        if problem:
+            raise ValueError(problem)
+        return coords[0], coords[1], coords[2] if len(coords) > 2 else None
 
     @classmethod
     def from_pydantic(
@@ -1002,12 +1033,9 @@ class LocationCoord(Base):
         proto_user_id: int = 0,
         session: Session | None = None,
     ) -> "LocationCoord":
-        """Create LocationCoord from tuple."""
-        return cls(
-            latitude=coords[0],
-            longitude=coords[1],
-            altitude=coords[2] if len(coords) > 2 else None,
-        )
+        """Create LocationCoord from tuple. Raises ValueError for invalid coordinates (see columns)."""
+        latitude, longitude, altitude = cls.columns(coords)
+        return cls(latitude=latitude, longitude=longitude, altitude=altitude)
 
 
 class LocationNeighbor(Base):
@@ -1100,18 +1128,15 @@ class Location(ObjectBase):
         self.description = obj.description
         # Update coords if provided
         if obj.coords:
+            latitude, longitude, altitude = LocationCoord.columns(obj.coords)
             if self.coords:
                 # Update existing coords
-                self.coords.latitude = obj.coords[0]
-                self.coords.longitude = obj.coords[1]
-                self.coords.altitude = obj.coords[2] if len(obj.coords) > 2 else None
+                self.coords.latitude = latitude
+                self.coords.longitude = longitude
+                self.coords.altitude = altitude
             else:
                 # Create new coords
-                self.coords = LocationCoord(
-                    latitude=obj.coords[0],
-                    longitude=obj.coords[1],
-                    altitude=obj.coords[2] if len(obj.coords) > 2 else None,
-                )
+                self.coords = LocationCoord(latitude=latitude, longitude=longitude, altitude=altitude)
         else:
             self.coords = None
 

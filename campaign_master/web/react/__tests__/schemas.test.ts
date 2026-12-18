@@ -251,6 +251,44 @@ describe('LocationSchema', () => {
     });
     expect(result.coords).toBeUndefined();
   });
+
+  it('should allow null coordinates, as the API returns them', () => {
+    const result = LocationSchema.parse({
+      obj_id: { prefix: 'L', numeric: 1 },
+      name: 'Nowhere',
+      description: 'No map',
+      neighboring_locations: [],
+      coords: null,
+    });
+    expect(result.coords).toBeNull();
+  });
+
+  it.each([
+    [[90.5, 0]],
+    [[0, -180.5]],
+    [[Infinity, 0]],
+    [[0, 0, NaN]],
+  ])('should refuse coordinates %j', (coords) => {
+    const result = LocationSchema.safeParse({
+      obj_id: { prefix: 'L', numeric: 1 },
+      name: 'Bad',
+      description: 'Bad',
+      neighboring_locations: [],
+      coords,
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it('should accept coordinates at the limits', () => {
+    const result = LocationSchema.parse({
+      obj_id: { prefix: 'L', numeric: 1 },
+      name: 'Pole',
+      description: 'Cold',
+      neighboring_locations: [],
+      coords: [-90, 180, -11034],
+    });
+    expect(result.coords).toEqual([-90, 180, -11034]);
+  });
 });
 
 describe('CampaignSchema', () => {

@@ -124,7 +124,7 @@ All business objects inherit from `planning.Object`:
 - **Arc**: Story arcs (collection of segments)
 - **Item**: Game items (properties dict)
 - **Character**: NPCs/PCs (attributes, skills, inventory, storylines)
-- **Location**: Places (coordinates, neighboring locations)
+- **Location**: Places (coordinates, neighboring locations). Coordinates are `(latitude, longitude[, altitude])`, checked by `planning.coords_problem` (finite values, latitude within ±90, longitude within ±180) in the model, the database layer and the GUI; the web app's `web/react/coords.ts` applies the same rule, so keep the two in step. A stored row that breaks it is read as no coordinates, so it never makes a plan unreadable
 - **CampaignPlan**: Top-level campaign container
 - **AgentConfig** (prefix `AG`): AI provider configuration — provider, model, API key, base URL (`content/planning.py`)
 - **CampaignExecution** (prefix `EX`): Campaign execution state with session entries (`content/executing.py`)
