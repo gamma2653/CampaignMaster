@@ -4,13 +4,14 @@ import {
   screen,
   fireEvent,
   act,
+  cleanup,
   waitFor,
 } from '@testing-library/react';
 import { useState } from 'react';
 import {
   Outlet,
   RouterProvider,
-  createMemoryHistory,
+  createBrowserHistory,
   createRootRoute,
   createRoute,
   createRouter,
@@ -44,7 +45,12 @@ function NoteEditor({ stored }: { stored: Note | undefined }) {
   );
 }
 
+// The histories made by renderEditor, destroyed after each test.
+const histories: Array<ReturnType<typeof createBrowserHistory>> = [];
+
 // The editor at '/', and another page to leave for, on a real router.
+// Browser history (jsdom's): memory history ignores blockers, so useBlocker
+// would never be asked there.
 function renderEditor(stored: Note | undefined = STORED) {
   const rootRoute = createRootRoute({ component: () => <Outlet /> });
   const editorRoute = createRoute({
@@ -57,9 +63,11 @@ function renderEditor(stored: Note | undefined = STORED) {
     path: '/about',
     component: () => <p>Another page</p>,
   });
+  const history = createBrowserHistory();
+  histories.push(history);
   const router = createRouter({
     routeTree: rootRoute.addChildren([editorRoute, otherRoute]),
-    history: createMemoryHistory({ initialEntries: ['/'] }),
+    history,
   });
   render(<RouterProvider router={router} />);
   return router;
@@ -90,6 +98,10 @@ function unloadIsPrevented(): boolean {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  cleanup();
+  for (const history of histories.splice(0)) history.destroy();
+  // Each test starts on the editor.
+  window.history.replaceState(null, '', '/');
 });
 
 describe('useUnsavedChanges', () => {
