@@ -1,4 +1,5 @@
 # Abstract content, such as the class definitions for Campaign, Character, Item, Location, etc.
+import math
 import re
 from typing import Any, ClassVar, Optional, TypeVar
 
@@ -20,6 +21,34 @@ MAX_AGENT_TEMPERATURE = 2.0
 """
 Upper bound for AgentConfig.temperature (the widest range accepted by the supported providers).
 """
+
+MAX_LATITUDE = 90.0
+"""Location latitudes lie within [-MAX_LATITUDE, MAX_LATITUDE]."""
+
+MAX_LONGITUDE = 180.0
+"""Location longitudes lie within [-MAX_LONGITUDE, MAX_LONGITUDE]."""
+
+_COORD_LABELS = ("Latitude", "Longitude", "Altitude")
+
+
+def coords_problem(coords: tuple[float, ...]) -> Optional[str]:
+    """
+    What is wrong with location coordinates (latitude, longitude[, altitude]), or None when they are valid.
+
+    Every value must be finite (NaN and infinities cannot be written as JSON), the latitude within
+    [-MAX_LATITUDE, MAX_LATITUDE] and the longitude within [-MAX_LONGITUDE, MAX_LONGITUDE]. The altitude has
+    no range. Used by Location, by the database layer (models.LocationCoord) and by the GUI's location editor;
+    the web app's coords.ts applies the same rule.
+    """
+    for label, value in zip(_COORD_LABELS, coords):
+        if not math.isfinite(value):
+            return f"{label} must be a finite number, not {value}."
+    latitude, longitude = coords[0], coords[1]
+    if not -MAX_LATITUDE <= latitude <= MAX_LATITUDE:
+        return f"Latitude must be between -{MAX_LATITUDE:g} and {MAX_LATITUDE:g}, not {latitude}."
+    if not -MAX_LONGITUDE <= longitude <= MAX_LONGITUDE:
+        return f"Longitude must be between -{MAX_LONGITUDE:g} and {MAX_LONGITUDE:g}, not {longitude}."
+    return None
 
 
 class ID(BaseModel):
@@ -369,7 +398,19 @@ class Location(Object):
     """
     The geographical coordinates of the location in-universe.
     NOTE: It is up to the CampaignPlan to define the coordinate system, via a Rule.
+    Checked by coords_problem: finite values, a latitude within +-90 and a longitude within +-180.
     """
+
+    @field_validator("coords", mode="after")
+    @classmethod
+    def coords_are_valid(
+        cls, v: Optional[tuple[float, float] | tuple[float, float, float]]
+    ) -> Optional[tuple[float, float] | tuple[float, float, float]]:
+        if v is not None:
+            problem = coords_problem(v)
+            if problem:
+                raise ValueError(problem)
+        return v
 
 
 class AgentConfig(Object):

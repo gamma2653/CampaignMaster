@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LATITUDE_LIMIT, LONGITUDE_LIMIT } from './coords';
 
 // For API data validation and type safety
 
@@ -156,6 +157,9 @@ export const CharacterSchema = ObjectSchema.extend({
   inventory: z.array(ItemIDSchema).default([]),
 });
 
+const LatitudeSchema = z.number().min(-LATITUDE_LIMIT).max(LATITUDE_LIMIT);
+const LongitudeSchema = z.number().min(-LONGITUDE_LIMIT).max(LONGITUDE_LIMIT);
+
 export const LocationSchema = ObjectSchema.extend({
   obj_id: LocationIDSchema,
   name: z.string().min(1).catch('Unnamed Location').default('Unnamed Location'),
@@ -165,10 +169,12 @@ export const LocationSchema = ObjectSchema.extend({
     .catch('No description')
     .default('No description'),
   neighboring_locations: z.array(LocationIDSchema).default([]),
-  coords: z.optional(
+  // (latitude, longitude[, altitude]); null when the location has none, as the API returns it.
+  // z.number() refuses NaN and infinities; the ranges match planning.coords_problem.
+  coords: z.nullish(
     z.union([
-      z.tuple([z.number(), z.number()]),
-      z.tuple([z.number(), z.number(), z.number()]),
+      z.tuple([LatitudeSchema, LongitudeSchema]),
+      z.tuple([LatitudeSchema, LongitudeSchema, z.number()]),
     ]),
   ),
 });

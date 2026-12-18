@@ -433,6 +433,8 @@ class TestLocationEdit:
             (("10.5", "", ""), "both"),
             (("", "20.5", ""), "both"),
             (("", "", "3"), "both"),
+            (("90.5", "20.5", ""), "Latitude must be between"),
+            (("10.5", "-181", ""), "Longitude must be between"),
         ],
     )
     def test_unreadable_coords_are_a_problem_not_none(self, qapp, typed, named):
@@ -444,6 +446,20 @@ class TestLocationEdit:
         assert named in problem
         with pytest.raises(ValueError):
             widget.export_content()
+
+    def test_altitude_can_be_added_and_removed(self, qapp):
+        widget = self._widget((10.5, 20.5))
+        self._type(widget, "10.5", "20.5", "-3")
+        assert widget.export_content().coords == (10.5, 20.5, -3.0)
+
+        self._type(widget, "10.5", "20.5", "")
+        assert widget.export_content().coords == (10.5, 20.5)
+
+    def test_coords_at_the_limits_are_accepted(self, qapp):
+        widget = self._widget()
+        self._type(widget, "-90", "180", "")
+        assert widget.form_problem() is None
+        assert widget.export_content().coords == (-90.0, 180.0)
 
     def test_ok_keeps_the_dialog_open_until_the_coords_are_readable(self, qapp):
         from campaign_master.gui.widgets.planning import _create_edit_dialog

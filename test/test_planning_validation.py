@@ -71,6 +71,35 @@ class TestReferencePrefixes:
         assert len(objective.prerequisites) == 2
 
 
+class TestLocationCoords:
+    @pytest.mark.parametrize(
+        "coords",
+        [None, (0.0, 0.0), (90.0, 180.0), (-90.0, -180.0), (10.5, 20.5, -11034.0), (1.0, 2.0, 9000.0)],
+    )
+    def test_valid_coords_are_kept(self, coords):
+        assert planning.Location(obj_id="L-000001", coords=coords).coords == coords
+
+    @pytest.mark.parametrize(
+        ("coords", "named"),
+        [
+            ((float("nan"), 0.0), "Latitude must be a finite number"),
+            ((0.0, float("inf")), "Longitude must be a finite number"),
+            ((0.0, 0.0, float("-inf")), "Altitude must be a finite number"),
+            ((90.5, 0.0), "Latitude must be between -90 and 90"),
+            ((-91.0, 0.0), "Latitude must be between -90 and 90"),
+            ((0.0, 180.5), "Longitude must be between -180 and 180"),
+            ((0.0, -200.0, 5.0), "Longitude must be between -180 and 180"),
+        ],
+    )
+    def test_unusable_coords_are_refused(self, coords, named):
+        with pytest.raises(ValidationError, match=named):
+            planning.Location(obj_id="L-000001", coords=coords)
+
+    def test_coords_problem_is_none_for_valid_coords(self):
+        assert planning.coords_problem((40.7128, -74.006)) is None
+        assert planning.coords_problem((40.7128, -74.006, 10.0)) is None
+
+
 class TestAgentConfigValidation:
     @pytest.mark.parametrize("max_tokens", [0, -10])
     def test_max_tokens_must_be_positive(self, max_tokens):

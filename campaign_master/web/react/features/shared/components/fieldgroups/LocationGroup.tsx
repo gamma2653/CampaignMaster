@@ -1,7 +1,8 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { withFieldGroup } from '../ctx';
 import { Location, PREFIXES } from '../../../../schemas';
 import type { CampaignContext } from '../../../ai/types';
+import { CoordinatesEditor } from '../CoordinatesEditor';
 
 export const defaultValues = {
   obj_id: {
@@ -10,7 +11,8 @@ export const defaultValues = {
   },
   name: '',
   description: '',
-  coords: [0, 0],
+  // A new location has no coordinates until some are typed
+  coords: null,
 } as Location;
 
 // type Props = {
@@ -50,15 +52,13 @@ export const LocationGroup = withFieldGroup({
       [group.state.values.obj_id],
     );
 
-    let altitude = null;
-    // Populate altitude field if coords has length 3
-    if (group.state.values.coords?.length === 3) {
-      altitude = (
-        <group.AppField name="coords[2]">
-          {(subField) => <subField.NumberField label="Altitude" />}
-        </group.AppField>
-      );
-    }
+    // What the coordinate inputs cannot read, if anything; the save is refused
+    // while there is a problem, so a typo is never saved as other coordinates.
+    const coordsProblem = useRef<string | null>(null);
+    const setCoordsProblem = useCallback((problem: string | null) => {
+      coordsProblem.current = problem;
+    }, []);
+
     return (
       <div className="flex flex-col gap-2 relative">
         <div className="absolute top-0 right-0">
@@ -91,18 +91,20 @@ export const LocationGroup = withFieldGroup({
           </group.AppField>
         </div>
         <div>
-          <group.AppField name="coords">
-            {() => (
-              <div>
-                <h3>Coordinates</h3>
-                <group.AppField name="coords[0]">
-                  {(subField) => <subField.NumberField label="Latitude" />}
-                </group.AppField>
-                <group.AppField name="coords[1]">
-                  {(subField) => <subField.NumberField label="Longitude" />}
-                </group.AppField>
-                {altitude}
-              </div>
+          <h3>Coordinates</h3>
+          <group.AppField
+            name="coords"
+            validators={{
+              onSubmit: () => coordsProblem.current ?? undefined,
+            }}
+          >
+            {(field) => (
+              <CoordinatesEditor
+                value={field.state.value}
+                onChange={(coords) => field.handleChange(coords)}
+                onProblemChange={setCoordsProblem}
+                refused={field.state.meta.errors.length > 0}
+              />
             )}
           </group.AppField>
         </div>

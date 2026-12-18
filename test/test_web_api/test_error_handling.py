@@ -1,9 +1,14 @@
 """Tests for error handling, validation, and edge cases in the web API."""
 
+import json
 from typing import Callable
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import update
+
+from campaign_master.content import models
+from campaign_master.content.database import transaction
 
 
 class TestValidationErrors:
@@ -268,6 +273,94 @@ class TestEdgeCases:
 
         assert response.status_code == 200, response.text
         assert test_client.get(endpoint).status_code == 404
+
+    @pytest.mark.parametrize(
+        ("coords", "named"),
+        [
+            ([float("nan"), 20.5], "Latitude"),
+            ([10.5, float("inf")], "Longitude"),
+            ([10.5, 20.5, float("-inf")], "Altitude"),
+            ([90.5, 20.5], "Latitude"),
+            ([10.5, -180.5], "Longitude"),
+        ],
+    )
+    def test_unusable_location_coords_are_refused(
+        self,
+        test_client: TestClient,
+        create_test_resource: Callable,
+        coords: list,
+        named: str,
+    ):
+        """
+        NaN and infinities are not JSON: a stored one made every later read of the location a 500.
+        They, and a latitude or longitude out of range, are a 422 that names the value, on create and on update.
+        The body is written by json.dumps, which writes NaN and Infinity as the server's parser reads them.
+        """
+        location = create_test_resource("location")
+        endpoint = f"/api/campaign/l/{location['obj_id']['numeric']}"
+        headers = {"Content-Type": "application/json"}
+        body = json.dumps(dict(location, coords=coords))
+
+        created = test_client.post("/api/campaign/l", content=body, headers=headers)
+        assert created.status_code == 422, created.text
+        assert named in created.json()["detail"]
+
+        updated = test_client.put(endpoint, content=body, headers=headers)
+        assert updated.status_code == 422, updated.text
+        assert named in updated.json()["detail"]
+        assert test_client.get(endpoint).json()["coords"] == [10.5, 20.5]
+
+    def test_location_coords_at_the_limits_are_accepted(
+        self,
+        test_client: TestClient,
+    ):
+        location_data = {
+            "name": "Pole",
+            "description": "",
+            "neighboring_locations": [],
+            "coords": [-90.0, 180.0, -11034.0],
+        }
+
+        response = test_client.post("/api/campaign/l", json=location_data)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["coords"] == [-90.0, 180.0, -11034.0]
+
+    def test_a_plan_with_unusable_location_coords_is_refused(
+        self,
+        test_client: TestClient,
+        create_test_resource: Callable,
+    ):
+        """The plan page saves its locations inside the plan; the same rule applies there."""
+        location = create_test_resource("location")
+        plan = test_client.post("/api/campaign/campplan", json={"title": "Plan"}).json()
+        endpoint = f"/api/campaign/campplan/{plan['obj_id']['numeric']}"
+
+        response = test_client.put(endpoint, json=dict(plan, locations=[dict(location, coords=[91.0, 20.5])]))
+
+        assert response.status_code == 422, response.text
+        assert "Latitude must be between -90 and 90" in response.json()["detail"]
+
+    @pytest.mark.parametrize("columns", [{"latitude": float("inf")}, {"longitude": 200.0}])
+    def test_a_stored_unusable_coordinate_is_read_as_none(
+        self,
+        test_client: TestClient,
+        create_test_resource: Callable,
+        columns: dict,
+    ):
+        """A row stored before coordinates were checked no longer makes reading the location a 500."""
+        location = create_test_resource("location")
+        endpoint = f"/api/campaign/l/{location['obj_id']['numeric']}"
+        with transaction() as session:
+            session.execute(update(models.LocationCoord).values(**columns))
+
+        response = test_client.get(endpoint)
+        assert response.status_code == 200, response.text
+        assert response.json()["coords"] is None
+
+        listed = test_client.get("/api/campaign/l")
+        assert listed.status_code == 200, listed.text
+        assert [loc["coords"] for loc in listed.json()] == [None]
 
     def test_item_complex_properties(
         self,

@@ -3,7 +3,7 @@
 import logging
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from campaign_master.content import api as content_api
 from campaign_master.content import database, models, planning
@@ -553,6 +553,55 @@ class TestClearingAndDeleting:
 
         assert content_api.retrieve_object(plan.obj_id).locations[0].coords is None
         assert self._coord_rows() == 0
+
+    def _store_coord_columns(self, **columns) -> None:
+        """Write coordinate columns straight to the database, as a row saved before coordinates were checked."""
+        with transaction() as session:
+            session.execute(update(models.LocationCoord).values(**columns))
+
+    def _plan_with_location(self, coords):
+        plan = content_api.create_object(planning.CampaignPlan)
+        location = content_api.create_object(planning.Location)
+        location.coords = coords
+        plan.locations = [location]
+        content_api.update_object(plan)
+        return plan, location
+
+    @pytest.mark.parametrize(
+        "columns",
+        [{"latitude": float("inf")}, {"longitude": float("-inf")}, {"latitude": -90.5}, {"longitude": 180.5}],
+    )
+    def test_a_stored_row_the_model_refuses_is_read_as_no_coords(self, db_session, caplog, columns):
+        """An old row with an unusable value must not make the location, or its plan, unreadable."""
+        plan, location = self._plan_with_location((1.0, 2.0, 3.0))
+        self._store_coord_columns(**columns)
+
+        with caplog.at_level(logging.WARNING, logger="campaign_master.content.models"):
+            assert content_api.retrieve_object(location.obj_id).coords is None
+            assert content_api.retrieve_object(plan.obj_id).locations[0].coords is None
+
+        assert any("not valid" in record.getMessage() for record in caplog.records)
+        assert self._coord_rows() == 1  # left as it is until the location is saved again
+
+    def test_a_stored_altitude_the_model_refuses_is_dropped_alone(self, db_session):
+        plan, location = self._plan_with_location((1.0, 2.0, 3.0))
+        self._store_coord_columns(altitude=float("inf"))
+
+        assert content_api.retrieve_object(location.obj_id).coords == (1.0, 2.0)
+        assert content_api.retrieve_object(plan.obj_id).locations[0].coords == (1.0, 2.0)
+
+    @pytest.mark.parametrize("coords", [(float("nan"), 2.0), (1.0, 2.0, float("inf")), (91.0, 2.0)])
+    def test_coords_set_by_assignment_are_checked_before_they_are_stored(self, db_session, coords):
+        """Assignment skips the model's validation; the database layer refuses the coordinates all the same."""
+        location = content_api.create_object(planning.Location)
+        location.coords = (1.0, 2.0)
+        content_api.update_object(location)
+
+        location.coords = coords
+        with pytest.raises(ValueError, match="must be"):
+            content_api.update_object(location)
+
+        assert content_api.retrieve_object(location.obj_id).coords == (1.0, 2.0)
 
     def test_deleting_an_objective_unlinks_its_points(self, db_session):
         objective = content_api.create_object(planning.Objective)
