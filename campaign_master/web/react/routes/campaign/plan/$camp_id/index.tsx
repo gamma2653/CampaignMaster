@@ -79,7 +79,9 @@ function CampaignPlanEditForm() {
     objectives: campaign.objectives ?? [],
   };
 
-  return <CampaignEditFormInner campaign={mergedCampaign} />;
+  // Keyed by the plan: opening another plan on this route (back and forward)
+  // starts a new form, never one still holding the last plan's values.
+  return <CampaignEditFormInner key={camp_id} campaign={mergedCampaign} />;
 }
 
 function CampaignEditFormInner({ campaign }: { campaign: CampaignPlan }) {

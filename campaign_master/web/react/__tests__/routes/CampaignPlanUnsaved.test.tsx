@@ -38,10 +38,18 @@ vi.mock('@tanstack/react-form', () => ({
 }));
 
 let submit: ((data: { value: CampaignPlan }) => unknown) | undefined;
+// The values the mounted form started from.
+let formInitialValues: CampaignPlan | undefined;
 
 vi.mock('../../features/shared/components/ctx', () => ({
-  useAppForm: (opts: { onSubmit: (data: { value: CampaignPlan }) => unknown }) => {
+  useAppForm: (opts: {
+    defaultValues: CampaignPlan;
+    onSubmit: (data: { value: CampaignPlan }) => unknown;
+  }) => {
     submit = opts.onSubmit;
+    // Like a real form: its values start from the defaults of its first render.
+    const [initial] = React.useState(opts.defaultValues);
+    formInitialValues = initial;
     return {
       store: {},
       handleSubmit: vi.fn(),
@@ -118,6 +126,25 @@ describe('Campaign plan page: unsaved changes', () => {
     callbacks.onSuccess();
     expect(mockMarkSaved).toHaveBeenCalledWith(edited);
     alertSpy.mockRestore();
+  });
+
+  it('starts a new form when another plan opens on the same route', () => {
+    const other = createMockCampaign({
+      obj_id: { prefix: PREFIXES.CAMPAIGN_PLAN, numeric: 43 },
+      title: 'Other plan',
+    });
+    const { rerender } = render(<CampaignPlanPage />);
+    expect(formInitialValues).toEqual(stored);
+
+    mockUseParams.mockReturnValue({ camp_id: '43' });
+    mockUseCampaignPlanByID.mockReturnValue({
+      data: other,
+      isLoading: false,
+      error: null,
+    });
+    rerender(<CampaignPlanPage />);
+
+    expect(formInitialValues).toEqual(other);
   });
 
   it('keeps the changes unsaved when the save fails', () => {

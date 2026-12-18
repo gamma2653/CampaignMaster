@@ -1163,6 +1163,38 @@ describe('ExecuteDetail Route', () => {
       ).toBeInTheDocument();
     });
 
+    it('leaves another session alone when a save of the last one ends after it opened', () => {
+      setupDefaultMocks(createMockExecution());
+
+      const { rerender } = render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      // Another session opens on the same route before the save ends.
+      const second = {
+        obj_id: { prefix: PREFIXES.EXECUTION, numeric: 2 },
+        title: 'Second Session',
+      };
+      mockUseParams.mockReturnValue({ camp_id: '2' });
+      refetched(createMockExecution(second));
+      rerender(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Second Session'), {
+        target: { value: 'Second edited' },
+      });
+
+      act(() => {
+        mockUpdateMutate.mock.calls[0][1].onSuccess();
+      });
+      expect(mockMarkSaved).not.toHaveBeenCalled();
+
+      refetched(createMockExecution(second));
+      rerender(<RealExecuteDetail />);
+
+      expect(screen.getByDisplayValue('Second edited')).toBeInTheDocument();
+    });
+
     it('leaves without asking about the session once it is deleted', () => {
       const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
 

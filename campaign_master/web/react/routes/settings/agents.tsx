@@ -148,6 +148,8 @@ function AgentSettingsPage() {
     if (!formData || !selectedAgent) return;
     const saving = formData;
     const id = selectedAgent.obj_id.numeric;
+    // What the form was filled with when the save started.
+    const filled = filledRef.current;
 
     updateMutation.mutate(
       {
@@ -165,8 +167,13 @@ function AgentSettingsPage() {
       },
       {
         onSuccess: () => {
-          filledRef.current = { id, values: saving };
-          markSaved(saving);
+          // Only for the form this save came from: once the form has been
+          // filled again (another agent opened), what it holds is not this
+          // save's, and the refetch must still not replace it.
+          if (filledRef.current === filled) {
+            filledRef.current = { id, values: saving };
+            markSaved(saving);
+          }
           refetch();
         },
       },

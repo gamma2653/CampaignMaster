@@ -184,4 +184,24 @@ describe('Agent settings: unsaved changes', () => {
     expect(screen.getByLabelText('Name')).toHaveValue('Renamed');
     expect(screen.getByLabelText('Model')).toHaveValue('gpt-4o');
   });
+
+  it('leaves another agent alone when a save of the last one ends after it opened', () => {
+    const { rerender } = render(<AgentSettingsPage />);
+    pick('Agent One');
+    rename('Renamed');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    pick('Agent Two');
+    rename('Two edited');
+
+    act(() => {
+      mockUpdateMutate.mock.calls[0][1].onSuccess();
+    });
+    expect(mockMarkSaved).not.toHaveBeenCalled();
+
+    mockAgents = [{ ...AGENTS[0], name: 'Renamed' }, { ...AGENTS[1] }];
+    rerender(<AgentSettingsPage />);
+
+    expect(screen.getByLabelText('Name')).toHaveValue('Two edited');
+  });
 });

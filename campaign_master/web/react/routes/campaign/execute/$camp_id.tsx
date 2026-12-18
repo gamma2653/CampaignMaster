@@ -148,10 +148,16 @@ function RouteComponent() {
     if (!ex) return;
     const saving = sessionValues;
     const id = ex.obj_id.numeric;
+    // What the form was filled with when the save started.
+    const filled = filledRef.current;
     updateMutation.mutate(
       { obj_id: ex.obj_id, ...saving },
       {
         onSuccess: () => {
+          // Only for the form this save came from: once the form has been
+          // filled again (another session opened), what it holds is not this
+          // save's, and the next refetch must still not replace it.
+          if (filledRef.current !== filled) return;
           filledRef.current = { id, values: saving };
           markSaved(saving);
         },
