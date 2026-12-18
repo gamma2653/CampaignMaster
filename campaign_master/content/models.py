@@ -1005,7 +1005,9 @@ class LocationCoord(Base):
             if problem is None:
                 return with_altitude
             if planning.coords_problem(coords) is None:
-                logger.warning("Stored location coordinates %s are not valid (%s); the altitude is ignored", with_altitude, problem)
+                logger.warning(
+                    "Stored location coordinates %s are not valid (%s); the altitude is ignored", with_altitude, problem
+                )
                 return coords
         problem = planning.coords_problem(coords)
         if problem:
