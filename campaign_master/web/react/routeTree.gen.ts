@@ -29,6 +29,7 @@ import { Route as CampaignPlanCamp_idLocationIndexRouteImport } from './routes/c
 import { Route as CampaignPlanCamp_idItemIndexRouteImport } from './routes/campaign/plan/$camp_id/item/index';
 import { Route as CampaignPlanCamp_idCharacterIndexRouteImport } from './routes/campaign/plan/$camp_id/character/index';
 import { Route as CampaignPlanCamp_idArcIndexRouteImport } from './routes/campaign/plan/$camp_id/arc/index';
+import { Route as CampaignPlanCamp_idCompletedIndexRouteImport } from './routes/campaign/plan/$camp_id/completed/index';
 import { Route as CampaignPlanCamp_idRuleRule_idIndexRouteImport } from './routes/campaign/plan/$camp_id/rule/$rule_id/index';
 import { Route as CampaignPlanCamp_idPointNewIndexRouteImport } from './routes/campaign/plan/$camp_id/point/new/index';
 import { Route as CampaignPlanCamp_idPointPoint_idIndexRouteImport } from './routes/campaign/plan/$camp_id/point/$point_id/index';
@@ -147,6 +148,12 @@ const CampaignPlanCamp_idArcIndexRoute =
     path: '/campaign/plan/$camp_id/arc/',
     getParentRoute: () => rootRouteImport,
   } as any);
+const CampaignPlanCamp_idCompletedIndexRoute =
+  CampaignPlanCamp_idCompletedIndexRouteImport.update({
+    id: '/campaign/plan/$camp_id/completed/',
+    path: '/campaign/plan/$camp_id/completed/',
+    getParentRoute: () => rootRouteImport,
+  } as any);
 const CampaignPlanCamp_idRuleRule_idIndexRoute =
   CampaignPlanCamp_idRuleRule_idIndexRouteImport.update({
     id: '/campaign/plan/$camp_id/rule/$rule_id/',
@@ -224,6 +231,7 @@ const CampaignPlanCamp_idArcArc_idSegmentSeg_idPointPoint_idIndexRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute;
+  '/campaign/plan/$camp_id/completed/': typeof CampaignPlanCamp_idCompletedIndexRoute;
   '/login': typeof LoginRoute;
   '/profile': typeof ProfileRoute;
   '/about': typeof AboutLazyRoute;
@@ -257,6 +265,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute;
+  '/campaign/plan/$camp_id/completed': typeof CampaignPlanCamp_idCompletedIndexRoute;
   '/login': typeof LoginRoute;
   '/profile': typeof ProfileRoute;
   '/about': typeof AboutLazyRoute;
@@ -290,6 +299,7 @@ export interface FileRoutesByTo {
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport;
+  '/campaign/plan/$camp_id/completed/': typeof CampaignPlanCamp_idCompletedIndexRoute;
   '/': typeof IndexRoute;
   '/login': typeof LoginRoute;
   '/profile': typeof ProfileRoute;
@@ -326,6 +336,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath;
   fullPaths:
     | '/'
+    | '/campaign/plan/$camp_id/completed/'
     | '/login'
     | '/profile'
     | '/about'
@@ -359,6 +370,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo;
   to:
     | '/'
+    | '/campaign/plan/$camp_id/completed'
     | '/login'
     | '/profile'
     | '/about'
@@ -391,6 +403,7 @@ export interface FileRouteTypes {
     | '/campaign/plan/$camp_id/arc/$arc_id/segment/$seg_id/point/$point_id';
   id:
     | '__root__'
+    | '/campaign/plan/$camp_id/completed/'
     | '/'
     | '/login'
     | '/profile'
@@ -426,6 +439,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute;
+  CampaignPlanCamp_idCompletedIndexRoute: typeof CampaignPlanCamp_idCompletedIndexRoute;
   LoginRoute: typeof LoginRoute;
   ProfileRoute: typeof ProfileRoute;
   AboutLazyRoute: typeof AboutLazyRoute;
@@ -460,6 +474,13 @@ export interface RootRouteChildren {
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/campaign/plan/$camp_id/completed/': {
+      id: '/campaign/plan/$camp_id/completed/';
+      path: '/campaign/plan/$camp_id/completed';
+      fullPath: '/campaign/plan/$camp_id/completed/';
+      preLoaderRoute: typeof CampaignPlanCamp_idCompletedIndexRouteImport;
+      parentRoute: typeof rootRouteImport;
+    };
     '/about': {
       id: '/about';
       path: '/about';
@@ -682,6 +703,8 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  CampaignPlanCamp_idCompletedIndexRoute:
+    CampaignPlanCamp_idCompletedIndexRoute,
   LoginRoute: LoginRoute,
   ProfileRoute: ProfileRoute,
   AboutLazyRoute: AboutLazyRoute,

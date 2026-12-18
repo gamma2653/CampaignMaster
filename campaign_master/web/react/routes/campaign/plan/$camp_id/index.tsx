@@ -1,4 +1,4 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
 import { createFieldMap, formOptions } from '@tanstack/react-form';
 import { useCampaignPlanByID, useUpdateCampaignPlan } from '../../../../query';
 import { PREFIXES } from '../../../../schemas';
@@ -102,6 +102,15 @@ function CampaignEditFormInner({ campaign }: { campaign: CampaignPlan }) {
 
   return (
     <div>
+      <div className="flex justify-end p-2">
+        <Link
+          to="/campaign/plan/$camp_id/completed"
+          params={{ camp_id: String(campaign.obj_id.numeric) }}
+          className="bg-green-800 hover:bg-green-700 text-white px-3 py-1.5 rounded text-sm"
+        >
+          Completed story points
+        </Link>
+      </div>
       <form
         onSubmit={(e) => {
           e.preventDefault();
