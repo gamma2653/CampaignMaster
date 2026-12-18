@@ -1,5 +1,5 @@
 import { createFileRoute, useNavigate } from '@tanstack/react-router';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   useCampaignExecutionByID,
   useUpdateCampaignExecution,
@@ -15,7 +15,10 @@ import {
   planEntityNames,
   UNKNOWN_NAME_HINT,
 } from '../../../entityNames';
-import { useUnsavedChanges } from '../../../features/shared/unsavedChanges';
+import {
+  sameValues,
+  useUnsavedChanges,
+} from '../../../features/shared/unsavedChanges';
 import type {
   CampaignExecution,
   ExecutionEntry,
@@ -34,6 +37,19 @@ const STATUS_OPTIONS = [
   { value: 'completed', label: 'Completed' },
   { value: 'skipped', label: 'Skipped' },
 ];
+
+// The part of a stored session this page edits.
+function editableSession(ex: CampaignExecution) {
+  return {
+    campaign_plan_id: ex.campaign_plan_id,
+    title: ex.title,
+    session_date: ex.session_date,
+    raw_session_notes: ex.raw_session_notes,
+    refined_session_notes: ex.refined_session_notes,
+    refinement_mode: ex.refinement_mode,
+    entries: ex.entries,
+  };
+}
 
 function RouteComponent() {
   const { camp_id } = Route.useParams();
@@ -78,18 +94,6 @@ function RouteComponent() {
   );
   const entityNames = planEntityNames(linkedPlan);
 
-  useEffect(() => {
-    if (ex) {
-      setTitle(ex.title);
-      setSessionDate(ex.session_date);
-      setCampaignPlanId(ex.campaign_plan_id);
-      setRawSessionNotes(ex.raw_session_notes);
-      setRefinedSessionNotes(ex.refined_session_notes);
-      setRefinementMode(ex.refinement_mode);
-      setEntries(ex.entries);
-    }
-  }, [ex]);
-
   // The session as edited here, against the session as stored.
   const sessionValues = {
     campaign_plan_id: campaignPlanId,
@@ -102,18 +106,38 @@ function RouteComponent() {
   };
   const { markSaved } = useUnsavedChanges(
     sessionValues,
-    ex
-      ? {
-          campaign_plan_id: ex.campaign_plan_id,
-          title: ex.title,
-          session_date: ex.session_date,
-          raw_session_notes: ex.raw_session_notes,
-          refined_session_notes: ex.refined_session_notes,
-          refinement_mode: ex.refinement_mode,
-          entries: ex.entries,
-        }
-      : undefined,
+    ex ? editableSession(ex) : undefined,
   );
+
+  // What the form was last filled with from the stored session, or saved as.
+  const filledRef = useRef<{
+    id: number;
+    values: ReturnType<typeof editableSession>;
+  } | null>(null);
+
+  // The session is fetched again after every save (and when it changes
+  // elsewhere). Refill the form only while nothing has been typed since it was
+  // filled or saved: never over edits, such as those typed while a save was in
+  // flight, which would otherwise be lost without a prompt.
+  useEffect(() => {
+    if (!ex) return;
+    const filled = filledRef.current;
+    if (
+      filled &&
+      filled.id === ex.obj_id.numeric &&
+      !sameValues(sessionValues, filled.values)
+    ) {
+      return;
+    }
+    filledRef.current = { id: ex.obj_id.numeric, values: editableSession(ex) };
+    setTitle(ex.title);
+    setSessionDate(ex.session_date);
+    setCampaignPlanId(ex.campaign_plan_id);
+    setRawSessionNotes(ex.raw_session_notes);
+    setRefinedSessionNotes(ex.refined_session_notes);
+    setRefinementMode(ex.refinement_mode);
+    setEntries(ex.entries);
+  }, [ex]);
 
   const getDefaultAgent = (): AgentConfig | undefined => {
     const configs = (agentConfigs ?? []) as AgentConfig[];
@@ -123,9 +147,15 @@ function RouteComponent() {
   const handleSave = () => {
     if (!ex) return;
     const saving = sessionValues;
+    const id = ex.obj_id.numeric;
     updateMutation.mutate(
       { obj_id: ex.obj_id, ...saving },
-      { onSuccess: () => markSaved(saving) },
+      {
+        onSuccess: () => {
+          filledRef.current = { id, values: saving };
+          markSaved(saving);
+        },
+      },
     );
   };
 

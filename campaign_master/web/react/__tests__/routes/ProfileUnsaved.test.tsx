@@ -30,7 +30,13 @@ vi.mock('@tanstack/react-router', () => ({
 const mockMarkSaved = vi.fn();
 const mockUseUnsavedChanges = vi.fn();
 
-vi.mock('../../features/shared/unsavedChanges', () => ({
+vi.mock('../../features/shared/unsavedChanges', async (importOriginal) => ({
+  // The real comparison, which the page uses on its own.
+  sameValues: (
+    await importOriginal<
+      typeof import('../../features/shared/unsavedChanges')
+    >()
+  ).sameValues,
   useUnsavedChanges: (current: unknown, stored: unknown) =>
     mockUseUnsavedChanges(current, stored),
 }));
@@ -113,5 +119,36 @@ describe('Profile page: unsaved changes', () => {
       profile: { ...STORED.profile, username: 'dm' },
       passwords: NO_PASSWORDS,
     });
+  });
+
+  const saveButton = () => screen.getByRole('button', { name: 'Save Changes' });
+
+  it('disables Save once the save succeeds with nothing typed since', () => {
+    render(<ProfilePage />);
+    fireEvent.change(screen.getByDisplayValue('gm'), {
+      target: { value: 'dm' },
+    });
+    fireEvent.submit(saveButton().closest('form')!);
+
+    act(() => {
+      mockUpdateProfile.mock.calls[0][1].onSuccess();
+    });
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it('keeps Save enabled for a field edited while the save was in flight', () => {
+    render(<ProfilePage />);
+    fireEvent.change(screen.getByDisplayValue('gm'), {
+      target: { value: 'dm' },
+    });
+    fireEvent.submit(saveButton().closest('form')!);
+    fireEvent.change(screen.getByDisplayValue('dm'), {
+      target: { value: 'dmx' },
+    });
+
+    act(() => {
+      mockUpdateProfile.mock.calls[0][1].onSuccess();
+    });
+    expect(saveButton()).toBeEnabled();
   });
 });

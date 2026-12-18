@@ -8,7 +8,10 @@ import {
   useAuthenticatedImage,
 } from '../auth';
 import { UserCircleIcon, PhotoIcon } from '@heroicons/react/24/outline';
-import { useUnsavedChanges } from '../features/shared/unsavedChanges';
+import {
+  sameValues,
+  useUnsavedChanges,
+} from '../features/shared/unsavedChanges';
 
 // Passwords are never stored on this page: any typed one is unsaved.
 const NO_PASSWORDS = {
@@ -62,6 +65,10 @@ function ProfilePage() {
     setInitialized(true);
   }
 
+  // The account fields as they are now, for a save that ends after more typing.
+  const profileNow = useRef({ username, email, fullName });
+  profileNow.current = { username, email, fullName };
+
   const { markSaved } = useUnsavedChanges(
     {
       profile: { username, email, fullName },
@@ -89,7 +96,8 @@ function ProfilePage() {
         onSuccess: () => {
           markSaved({ profile, passwords: NO_PASSWORDS });
           setProfileMsg({ type: 'success', text: 'Profile updated.' });
-          setProfileDirty(false);
+          // Fields edited while the save was in flight still need saving.
+          setProfileDirty(!sameValues(profileNow.current, profile));
         },
         onError: (err) => {
           setProfileMsg({ type: 'error', text: err.message });

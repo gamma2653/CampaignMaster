@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
 import { PREFIXES } from '../../schemas';
 import type { AgentConfig } from '../../features/ai/types';
@@ -21,6 +21,8 @@ function agent(numeric: number, name: string): AgentConfig {
 }
 
 const AGENTS = [agent(1, 'Agent One'), agent(2, 'Agent Two')];
+// The agents as fetched; a test replaces them to stand for a refetch.
+let mockAgents = AGENTS;
 
 const mockCreateMutate = vi.fn();
 const mockUpdateMutate = vi.fn();
@@ -28,7 +30,7 @@ const mockRefetch = vi.fn();
 
 vi.mock('../../query', () => ({
   useAgentConfig: () => ({
-    data: AGENTS,
+    data: mockAgents,
     isLoading: false,
     refetch: mockRefetch,
   }),
@@ -54,7 +56,13 @@ const mockMarkSaved = vi.fn();
 const mockUseUnsavedChanges = vi.fn();
 const mockConfirmDiscard = vi.fn();
 
-vi.mock('../../features/shared/unsavedChanges', () => ({
+vi.mock('../../features/shared/unsavedChanges', async (importOriginal) => ({
+  // The real comparison, which the page uses on its own.
+  sameValues: (
+    await importOriginal<
+      typeof import('../../features/shared/unsavedChanges')
+    >()
+  ).sameValues,
   useUnsavedChanges: (current: unknown, stored: unknown) =>
     mockUseUnsavedChanges(current, stored),
   confirmDiscardUnsavedChanges: () => mockConfirmDiscard(),
@@ -73,6 +81,7 @@ describe('Agent settings: unsaved changes', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAgents = AGENTS;
     mockUseUnsavedChanges.mockReturnValue({
       isDirty: false,
       markSaved: mockMarkSaved,
@@ -139,5 +148,40 @@ describe('Agent settings: unsaved changes', () => {
       name: 'Renamed',
     });
     expect(mockRefetch).toHaveBeenCalled();
+  });
+
+  it('keeps edits typed while the save was in flight when the agents are fetched again', () => {
+    const { rerender } = render(<AgentSettingsPage />);
+    pick('Agent One');
+    rename('Renamed');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    rename('Renamed again');
+
+    act(() => {
+      mockUpdateMutate.mock.calls[0][1].onSuccess();
+    });
+    mockAgents = [{ ...AGENTS[0], name: 'Renamed' }, AGENTS[1]];
+    rerender(<AgentSettingsPage />);
+
+    expect(screen.getByLabelText('Name')).toHaveValue('Renamed again');
+  });
+
+  it('takes the agent as fetched after a save when nothing was typed since', () => {
+    const { rerender } = render(<AgentSettingsPage />);
+    pick('Agent One');
+    rename('Renamed');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    act(() => {
+      mockUpdateMutate.mock.calls[0][1].onSuccess();
+    });
+    mockAgents = [
+      { ...AGENTS[0], name: 'Renamed', model: 'gpt-4o' },
+      AGENTS[1],
+    ];
+    rerender(<AgentSettingsPage />);
+
+    expect(screen.getByLabelText('Name')).toHaveValue('Renamed');
+    expect(screen.getByLabelText('Model')).toHaveValue('gpt-4o');
   });
 });

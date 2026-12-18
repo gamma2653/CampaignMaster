@@ -214,7 +214,8 @@ File-based routing in `web/react/routes/`:
   - In-app navigation is held by TanStack Router's `useBlocker` with a `confirm`; reload and tab close get a `beforeunload` prompt.
 - **`confirmDiscardUnsavedChanges()`**: for code outside a form (the navbar's New Campaign and Sign out, switching agents) to ask before it drops a form's changes.
 - **`ignoreBlocker: true`**: navigate with it where leaving is forced (the login redirect) or the user has already agreed.
-- **Route tests** mock the router, so they mock this module too.
+- **Refetches never replace edits**: a form filled from a query (the session page, agent settings) is refilled when the query returns again, after its own save or a change elsewhere, only while it still holds what it was last filled with or saved (`sameValues`). Edits typed while a save was in flight stay, and still count as unsaved.
+- **Route tests** mock the router, so they mock this module too, keeping the real `sameValues` (`importOriginal`) where the route uses it.
 
 ### Query Factory Pattern
 

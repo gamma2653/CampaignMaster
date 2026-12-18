@@ -6,7 +6,7 @@
  * - Right: Configuration form for selected agent
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createFileRoute } from '@tanstack/react-router';
 import {
   Field,
@@ -32,6 +32,7 @@ import type { AgentConfig } from '../../features/ai/types';
 import { PREFIXES } from '../../schemas';
 import {
   confirmDiscardUnsavedChanges,
+  sameValues,
   useUnsavedChanges,
 } from '../../features/shared/unsavedChanges';
 
@@ -62,12 +63,28 @@ function AgentSettingsPage() {
   // Get models for selected provider
   const { data: models } = useModels(formData?.provider_type);
 
-  // Update form when selection changes
+  // What the form was last filled with from the stored agent, or saved as.
+  const filledRef = useRef<{
+    id: number;
+    values: Partial<AgentConfig>;
+  } | null>(null);
+
+  // Fill the form when the selection changes. The agents are fetched again
+  // after every save (and when they change elsewhere): then the form is
+  // refilled only while nothing has been typed since it was filled or saved,
+  // so edits typed while a save was in flight are not lost without a prompt.
   useEffect(() => {
     if (selectedAgent) {
+      const id = selectedAgent.obj_id.numeric;
+      const filled = filledRef.current;
+      if (filled && filled.id === id && !sameValues(formData, filled.values)) {
+        return;
+      }
+      filledRef.current = { id, values: { ...selectedAgent } };
       setFormData({ ...selectedAgent });
       setTestStatus(null);
     } else {
+      filledRef.current = null;
       setFormData(null);
     }
   }, [selectedAgent]);
@@ -130,6 +147,7 @@ function AgentSettingsPage() {
   const handleSave = () => {
     if (!formData || !selectedAgent) return;
     const saving = formData;
+    const id = selectedAgent.obj_id.numeric;
 
     updateMutation.mutate(
       {
@@ -147,6 +165,7 @@ function AgentSettingsPage() {
       },
       {
         onSuccess: () => {
+          filledRef.current = { id, values: saving };
           markSaved(saving);
           refetch();
         },

@@ -55,7 +55,13 @@ vi.mock('@tanstack/react-router', () => ({
 const mockMarkSaved = vi.fn();
 const mockUseUnsavedChanges = vi.fn();
 
-vi.mock('../../features/shared/unsavedChanges', () => ({
+vi.mock('../../features/shared/unsavedChanges', async (importOriginal) => ({
+  // The real comparison, which the page uses on its own.
+  sameValues: (
+    await importOriginal<
+      typeof import('../../features/shared/unsavedChanges')
+    >()
+  ).sameValues,
   useUnsavedChanges: (current: unknown, stored: unknown) =>
     mockUseUnsavedChanges(current, stored),
 }));
@@ -1101,6 +1107,60 @@ describe('ExecuteDetail Route', () => {
         ...storedSession(ex),
         title: 'Renamed',
       });
+    });
+
+    const refetched = (ex: CampaignExecution) =>
+      mockUseCampaignExecutionByID.mockReturnValue({
+        data: ex,
+        isLoading: false,
+        error: null,
+      });
+
+    it('keeps edits typed while the save was in flight when the session is fetched again', () => {
+      setupDefaultMocks(createMockExecution());
+
+      const { rerender } = render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      fireEvent.change(screen.getByDisplayValue('Renamed'), {
+        target: { value: 'Renamed again' },
+      });
+
+      act(() => {
+        mockUpdateMutate.mock.calls[0][1].onSuccess();
+      });
+      refetched(createMockExecution({ title: 'Renamed' }));
+      rerender(<RealExecuteDetail />);
+
+      expect(screen.getByDisplayValue('Renamed again')).toBeInTheDocument();
+    });
+
+    it('takes the session as fetched after a save when nothing was typed since', () => {
+      setupDefaultMocks(createMockExecution());
+
+      const { rerender } = render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+      act(() => {
+        mockUpdateMutate.mock.calls[0][1].onSuccess();
+      });
+      refetched(
+        createMockExecution({
+          title: 'Renamed',
+          raw_session_notes: 'Changed elsewhere.',
+        }),
+      );
+      rerender(<RealExecuteDetail />);
+
+      expect(screen.getByDisplayValue('Renamed')).toBeInTheDocument();
+      expect(
+        screen.getByDisplayValue('Changed elsewhere.'),
+      ).toBeInTheDocument();
     });
 
     it('leaves without asking about the session once it is deleted', () => {
