@@ -278,8 +278,8 @@ describe('LocationGroup', () => {
         type(/^Latitude/, typed);
 
         expect(saved()).toHaveBeenLastCalledWith([10, 20]);
-        expect(mockFieldValidators['coords']?.onSubmit?.()).toBe(
-          expect.stringContaining(message) as unknown as string,
+        expect(mockFieldValidators['coords']?.onSubmit?.()).toContain(
+          message,
         );
         expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 
