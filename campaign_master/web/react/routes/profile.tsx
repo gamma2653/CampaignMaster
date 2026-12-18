@@ -8,6 +8,14 @@ import {
   useAuthenticatedImage,
 } from '../auth';
 import { UserCircleIcon, PhotoIcon } from '@heroicons/react/24/outline';
+import { useUnsavedChanges } from '../features/shared/unsavedChanges';
+
+// Passwords are never stored on this page: any typed one is unsaved.
+const NO_PASSWORDS = {
+  currentPassword: '',
+  newPassword: '',
+  confirmPassword: '',
+};
 
 export const Route = createFileRoute('/profile')({
   component: ProfilePage,
@@ -54,13 +62,32 @@ function ProfilePage() {
     setInitialized(true);
   }
 
+  const { markSaved } = useUnsavedChanges(
+    {
+      profile: { username, email, fullName },
+      passwords: { currentPassword, newPassword, confirmPassword },
+    },
+    user && initialized
+      ? {
+          profile: {
+            username: user.username,
+            email: user.email,
+            fullName: user.full_name || '',
+          },
+          passwords: NO_PASSWORDS,
+        }
+      : undefined,
+  );
+
   const handleProfileSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setProfileMsg(null);
+    const profile = { username, email, fullName };
     updateProfile.mutate(
       { username, email, full_name: fullName || null },
       {
         onSuccess: () => {
+          markSaved({ profile, passwords: NO_PASSWORDS });
           setProfileMsg({ type: 'success', text: 'Profile updated.' });
           setProfileDirty(false);
         },

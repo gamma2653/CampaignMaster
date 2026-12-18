@@ -15,6 +15,7 @@ import {
   planEntityNames,
   UNKNOWN_NAME_HINT,
 } from '../../../entityNames';
+import { useUnsavedChanges } from '../../../features/shared/unsavedChanges';
 import type {
   CampaignExecution,
   ExecutionEntry,
@@ -89,6 +90,31 @@ function RouteComponent() {
     }
   }, [ex]);
 
+  // The session as edited here, against the session as stored.
+  const sessionValues = {
+    campaign_plan_id: campaignPlanId,
+    title,
+    session_date: sessionDate,
+    raw_session_notes: rawSessionNotes,
+    refined_session_notes: refinedSessionNotes,
+    refinement_mode: refinementMode,
+    entries,
+  };
+  const { markSaved } = useUnsavedChanges(
+    sessionValues,
+    ex
+      ? {
+          campaign_plan_id: ex.campaign_plan_id,
+          title: ex.title,
+          session_date: ex.session_date,
+          raw_session_notes: ex.raw_session_notes,
+          refined_session_notes: ex.refined_session_notes,
+          refinement_mode: ex.refinement_mode,
+          entries: ex.entries,
+        }
+      : undefined,
+  );
+
   const getDefaultAgent = (): AgentConfig | undefined => {
     const configs = (agentConfigs ?? []) as AgentConfig[];
     return configs.find((c) => c.is_default && c.is_enabled) ?? configs[0];
@@ -96,23 +122,20 @@ function RouteComponent() {
 
   const handleSave = () => {
     if (!ex) return;
-    updateMutation.mutate({
-      obj_id: ex.obj_id,
-      campaign_plan_id: campaignPlanId,
-      title,
-      session_date: sessionDate,
-      raw_session_notes: rawSessionNotes,
-      refined_session_notes: refinedSessionNotes,
-      refinement_mode: refinementMode,
-      entries,
-    });
+    const saving = sessionValues;
+    updateMutation.mutate(
+      { obj_id: ex.obj_id, ...saving },
+      { onSuccess: () => markSaved(saving) },
+    );
   };
 
   const handleDelete = () => {
     if (!ex) return;
     if (confirm('Delete this execution?')) {
       deleteMutation.mutate(ex.obj_id, {
-        onSuccess: () => navigate({ to: '/campaign/execute' }),
+        // Deleting discarded the session: leave without asking about it.
+        onSuccess: () =>
+          navigate({ to: '/campaign/execute', ignoreBlocker: true }),
       });
     }
   };

@@ -1,10 +1,11 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { createFieldMap, formOptions } from '@tanstack/react-form';
+import { createFieldMap, formOptions, useStore } from '@tanstack/react-form';
 import { useCampaignPlanByID, useUpdateCampaignPlan } from '../../../../query';
 import { PREFIXES } from '../../../../schemas';
 import type { CampaignPlan } from '../../../../schemas';
 import { useAppForm } from '../../../../features/shared/components/ctx';
 import { CampaignPlanGroup } from '../../../../features/shared/components/fieldgroups/CampaignPlanGroup';
+import { useUnsavedChanges } from '../../../../features/shared/unsavedChanges';
 
 // Default values to ensure all arrays are initialized
 const defaultCampaignValues: CampaignPlan = {
@@ -89,6 +90,7 @@ function CampaignEditFormInner({ campaign }: { campaign: CampaignPlan }) {
     onSubmit: async ({ value }) => {
       updateMutation.mutate(value, {
         onSuccess: () => {
+          markSaved(value);
           alert('Campaign saved successfully!');
         },
         onError: (err) => {
@@ -99,6 +101,8 @@ function CampaignEditFormInner({ campaign }: { campaign: CampaignPlan }) {
   });
 
   const form = useAppForm(campaignPlanOpts);
+  const values = useStore(form.store, (state) => state.values);
+  const { markSaved } = useUnsavedChanges(values, campaign);
 
   return (
     <div>

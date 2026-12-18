@@ -1,12 +1,13 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router';
 import { usePointByID } from '../../../../../../query';
-import { formOptions } from '@tanstack/react-form';
+import { formOptions, useStore } from '@tanstack/react-form';
 import { useAppForm } from '../../../../../../features/shared/components/ctx';
 import {
   PointGroup,
   defaultValues,
 } from '../../../../../../features/shared/components/fieldgroups/PointGroup';
 import { PREFIXES } from '../../../../../../schemas';
+import { useUnsavedChanges } from '../../../../../../features/shared/unsavedChanges';
 
 export const Route = createFileRoute(
   '/campaign/plan/$camp_id/point/$point_id/',
@@ -42,6 +43,7 @@ function PointDetailComponent() {
         });
 
         if (response.ok) {
+          markSaved(value);
           alert('Point updated successfully!');
           router.invalidate();
         } else {
@@ -54,6 +56,8 @@ function PointDetailComponent() {
   });
 
   const form = useAppForm(pointOpts);
+  const values = useStore(form.store, (state) => state.values);
+  const { markSaved } = useUnsavedChanges(values, point);
 
   if (isLoading) return <div className="p-4">Loading point...</div>;
   if (error) return <div className="p-4 text-red-500">Error loading point</div>;

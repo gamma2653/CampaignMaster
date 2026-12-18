@@ -30,6 +30,10 @@ import {
 } from '../../features/ai/hooks';
 import type { AgentConfig } from '../../features/ai/types';
 import { PREFIXES } from '../../schemas';
+import {
+  confirmDiscardUnsavedChanges,
+  useUnsavedChanges,
+} from '../../features/shared/unsavedChanges';
 
 export const Route = createFileRoute('/settings/agents')({
   component: AgentSettingsPage,
@@ -68,7 +72,22 @@ function AgentSettingsPage() {
     }
   }, [selectedAgent]);
 
+  // The agent as edited in the form, against the agent as stored.
+  const { markSaved } = useUnsavedChanges<Partial<AgentConfig> | null>(
+    formData,
+    selectedAgent,
+  );
+
+  // Selecting another agent replaces the form: ask before losing its edits.
+  const handleSelectAgent = (numeric: number) => {
+    if (numeric === selectedAgentId) return;
+    if (!confirmDiscardUnsavedChanges()) return;
+    setSelectedAgentId(numeric);
+  };
+
   const handleCreateAgent = () => {
+    // The new agent is selected once created, which replaces the form.
+    if (!confirmDiscardUnsavedChanges()) return;
     createMutation.mutate(
       {
         name: 'New Agent',
@@ -110,6 +129,7 @@ function AgentSettingsPage() {
 
   const handleSave = () => {
     if (!formData || !selectedAgent) return;
+    const saving = formData;
 
     updateMutation.mutate(
       {
@@ -127,6 +147,7 @@ function AgentSettingsPage() {
       },
       {
         onSuccess: () => {
+          markSaved(saving);
           refetch();
         },
       },
@@ -196,7 +217,7 @@ function AgentSettingsPage() {
                 {agentList.map((agent) => (
                   <li key={agent.obj_id.numeric}>
                     <button
-                      onClick={() => setSelectedAgentId(agent.obj_id.numeric)}
+                      onClick={() => handleSelectAgent(agent.obj_id.numeric)}
                       className={`w-full text-left px-3 py-2 rounded ${
                         selectedAgentId === agent.obj_id.numeric
                           ? 'bg-blue-600'

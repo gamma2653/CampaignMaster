@@ -205,6 +205,17 @@ File-based routing in `web/react/routes/`:
 - `features/shared/components/fields.tsx` — Reusable field components
 - `query.tsx` — Query hook factory pattern for TanStack Query
 
+### Unsaved Changes
+
+`features/shared/unsavedChanges.ts` guards every web form that holds typed work:
+
+- **`useUnsavedChanges(current, stored)`**: pass what the form holds and what is stored (`undefined` while loading), and call `markSaved(value)` when a save or create succeeds.
+  - Changes count as unsaved only while `current` differs (by content, `sameValues`) from both `stored` and the last saved value.
+  - In-app navigation is held by TanStack Router's `useBlocker` with a `confirm`; reload and tab close get a `beforeunload` prompt.
+- **`confirmDiscardUnsavedChanges()`**: for code outside a form (the navbar's New Campaign and Sign out, switching agents) to ask before it drops a form's changes.
+- **`ignoreBlocker: true`**: navigate with it where leaving is forced (the login redirect) or the user has already agreed.
+- **Route tests** mock the router, so they mock this module too.
+
 ### Query Factory Pattern
 
 `web/react/query.tsx` uses factory functions to generate all CRUD hooks for every entity type, keeping the code DRY with full TypeScript types:

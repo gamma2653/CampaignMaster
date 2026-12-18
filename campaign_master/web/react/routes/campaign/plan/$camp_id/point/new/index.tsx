@@ -1,10 +1,11 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router';
-import { formOptions } from '@tanstack/react-form';
+import { formOptions, useStore } from '@tanstack/react-form';
 import { useAppForm } from '../../../../../../features/shared/components/ctx';
 import {
   PointGroup,
   defaultValues,
 } from '../../../../../../features/shared/components/fieldgroups/PointGroup';
+import { useUnsavedChanges } from '../../../../../../features/shared/unsavedChanges';
 
 export const Route = createFileRoute('/campaign/plan/$camp_id/point/new/')({
   component: PointCreateComponent,
@@ -32,13 +33,16 @@ function PointCreateComponent() {
 
         if (response.ok) {
           const created = await response.json();
+          markSaved(value);
           alert('Point created successfully!');
+          // The point is created: opening it never asks about unsaved changes.
           router.navigate({
             to: '/campaign/plan/$camp_id/point/$point_id',
             params: {
               camp_id,
               point_id: created.obj_id.numeric.toString(),
             },
+            ignoreBlocker: true,
           });
         } else {
           alert('Failed to create point');
@@ -50,6 +54,8 @@ function PointCreateComponent() {
   });
 
   const form = useAppForm(pointOpts);
+  const values = useStore(form.store, (state) => state.values);
+  const { markSaved } = useUnsavedChanges(values, defaultValues);
 
   return (
     <div className="p-4 max-w-4xl mx-auto">
