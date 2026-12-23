@@ -16,7 +16,7 @@ tqdm = {version = "^4.67.1"}
 PySide6 = {version = "~=6.8.1.1", optional = true}
 PySide6-Essentials = {version = "~=6.8.1.1", optional = true}
 PySide6-Addons = {version = "~=6.8.1.1", optional = true}
-fastapi = {extras = ["all"], version = "^0.125.0"}
+fastapi = {extras = ["all"], version = "^0.168.0"}
 sqlalchemy = {extras = ["asyncio"], version = "^2.0.45"}
 aiosqlite = "^0.22.0"
 anthropic = "^0.42.0"
@@ -29,7 +29,7 @@ bcrypt = "^5.0.0"
 gui = ["PySide6", "PySide6-Essentials", "PySide6-Addons"]
 
 [tool.poetry.group.formatting.dependencies]
-black="^24.10.0"
+black="^26.10.1"
 isort="^5.13.2"
 
 

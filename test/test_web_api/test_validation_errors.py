@@ -33,15 +33,13 @@ INVALID_CREATES = [
     pytest.param(
         "arc",
         {
-            "segments": [
-                {
-                    "obj_id": {"prefix": "S", "numeric": 1},
-                    "name": "Bad Segment",
-                    "description": "",
-                    "start": {"prefix": "O", "numeric": 1},
-                    "end": {"prefix": "P", "numeric": 0},
-                }
-            ]
+            "segments": [{
+                "obj_id": {"prefix": "S", "numeric": 1},
+                "name": "Bad Segment",
+                "description": "",
+                "start": {"prefix": "O", "numeric": 1},
+                "end": {"prefix": "P", "numeric": 0},
+            }]
         },
         "start",
         id="arc-segment-start-prefix",
@@ -145,15 +143,13 @@ def test_invalid_arc_update_returns_422(
 
     update = dict(RESOURCE_CONFIGS["arc"]["update_data"])
     update["obj_id"] = created["obj_id"]
-    update["segments"] = [
-        {
-            "obj_id": {"prefix": "S", "numeric": 1},
-            "name": "Bad Segment",
-            "description": "",
-            "start": {"prefix": "P", "numeric": 0},
-            "end": {"prefix": "C", "numeric": 1},
-        }
-    ]
+    update["segments"] = [{
+        "obj_id": {"prefix": "S", "numeric": 1},
+        "name": "Bad Segment",
+        "description": "",
+        "start": {"prefix": "P", "numeric": 0},
+        "end": {"prefix": "C", "numeric": 1},
+    }]
     response = test_client.put(f"/api/campaign/a/{numeric}", json=update)
 
     assert response.status_code == 422, response.text
@@ -170,14 +166,12 @@ def test_invalid_campaign_update_returns_422_and_keeps_stored_plan(
 
     update = dict(RESOURCE_CONFIGS["campaign_plan"]["update_data"])
     update["obj_id"] = created["obj_id"]
-    update["storypoints"] = [
-        {
-            "obj_id": "P-000001",
-            "name": "Bad Point",
-            "description": "",
-            "objective": {"prefix": "R", "numeric": 1},
-        }
-    ]
+    update["storypoints"] = [{
+        "obj_id": "P-000001",
+        "name": "Bad Point",
+        "description": "",
+        "objective": {"prefix": "R", "numeric": 1},
+    }]
     response = test_client.put(endpoint, json=update)
 
     assert response.status_code == 422, response.text

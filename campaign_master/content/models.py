@@ -176,12 +176,10 @@ class ObjectBase(
         return obj_id
 
     def to_pydantic(self, session: Session) -> "planning.Object":
-        obj = planning.Object.model_validate(
-            {
-                "obj_id": self.obj_id(session=session).to_pydantic(),
-                **self.__pydantic_model__.model_validate(self).model_dump(),
-            }
-        )
+        obj = planning.Object.model_validate({
+            "obj_id": self.obj_id(session=session).to_pydantic(),
+            **self.__pydantic_model__.model_validate(self).model_dump(),
+        })
         logger.debug("Converted to pydantic: %s %s", obj, type(obj))
         return obj
 

@@ -192,7 +192,7 @@ def list_points(user: AuthUser = Depends(get_authenticated_user)):
                 "obj_id": {"prefix": p.obj_id.prefix, "numeric": p.obj_id.numeric},
                 "name": p.name,
                 "description": p.description,
-                "objective": ({"prefix": p.objective.prefix, "numeric": p.objective.numeric} if p.objective else None),
+                "objective": {"prefix": p.objective.prefix, "numeric": p.objective.numeric} if p.objective else None,
             }
             for p in points
         ]
