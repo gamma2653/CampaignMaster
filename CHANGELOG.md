@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+### Patch Changes
+
+- 0d67c56: Update the web server and frontend libraries to versions without known security vulnerabilities.
+
 ## [1.3.0] - 2026-02-22
 
 ### Other
