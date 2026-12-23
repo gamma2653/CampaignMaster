@@ -407,7 +407,15 @@ GUI widgets (`gui/widgets/planning.py`) dynamically generate forms from Pydantic
 
 - CI runs on the developer's computer, not on GitHub: `./scripts/ci.ps1` runs the jobs in `ci.json` on `HEAD`. When every job passes, it signs the commit: it adds the line `CI-Passed: <hash>` to the message, where the hash is the id of the commit's tree. A commit that was already pushed gets an empty signed commit on top instead. `./scripts/ci.ps1 -Verify` checks the line. It needs PowerShell 7 and Docker, and uv for the Windows jobs
 - Jobs: `tests-*` (Python 3.12 + 3.13 on Linux, in Docker), `tests-windows-*` (the same on Windows), `frontend` (frontend tests and linting) and `lint` (`black --check` and `isort --check-only`; it changes nothing, so run `poetry run black .` and `poetry run isort .` before committing)
-- `.github/workflows/release.yml`: **create-release** (GitHub release creation, when `main` has a new version and its last commit is signed as having passed CI, or has a successful `local-ci` commit status) and **package** (cross-platform executable packaging)
+- `versions` checks that `pyproject.toml` has the version in `package.json`
+- `.github/workflows/release.yml`: **version** (the shared workflow in `gamma2653/workflows`: opens the "Version CampaignMaster" pull request while changesets are waiting, and makes the GitHub release when `main` has a new version and its last commit is signed as having passed CI, or has a successful `local-ci` commit status) and **package** (cross-platform executable packaging)
+
+## Versions and releases
+
+Changesets keeps the version in `package.json`; `release-tools sync` copies it to `pyproject.toml`. Never change either by hand.
+
+- A change that users would notice comes with a changeset in `.changeset/`. Write the file directly (the CLI is interactive); `.changeset/README.md` shows the format
+- Merging the "Version CampaignMaster" pull request raises the version, writes `CHANGELOG.md` and starts the release. If the merged commit is not signed, run `./scripts/ci.ps1` on `main` and push
 
 ## Logging
 

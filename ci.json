@@ -60,6 +60,16 @@
         "npm run test:run",
         "npm run lint"
       ]
+    },
+    {
+      "name": "versions",
+      "on": "linux",
+      "image": "node:24",
+      "run": [
+        "npm ci --ignore-scripts",
+        "npm run release-tools -- sync --check"
+      ],
+      "timeoutMinutes": 10
     }
   ]
 }
