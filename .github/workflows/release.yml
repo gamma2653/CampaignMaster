@@ -1,92 +1,38 @@
 name: Release
 
-# CI runs on the developer's computer (scripts/ci.ps1), not here. A release is
-# made from a commit on main that says it passed: signed in its message, or
-# with a "local-ci" commit status, which may come after the push.
+# Every push to main opens or updates the version pull request while changesets
+# are waiting. When there are none, the version on main has no release yet and its
+# commit passed CI (scripts/ci.ps1), it is released, and the
+# executables are built and added to the release. The steps are in
+# gamma2653/workflows.
 on:
   push:
     branches: [main]
+  # The "local-ci" commit status, which may come after the push.
   status:
   workflow_dispatch:
 
+permissions: {}
+
+# One at a time, and never cut short.
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  create-release:
-    if: >-
-      github.ref == 'refs/heads/main' &&
-      (github.event_name != 'status' ||
-      (github.event.context == 'local-ci' && github.event.state == 'success' && github.event.sha == github.sha))
-    runs-on: ubuntu-latest
+  version:
     permissions:
       contents: write
+      pull-requests: write
       statuses: read
-    outputs:
-      version: ${{ steps.extract.outputs.version }}
-      should_release: ${{ steps.check_all.outputs.should_release }}
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check that the commit passed CI
-        id: check_ci
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # Signed by scripts/ci.ps1, or tested by HERA (the "local-ci" commit status).
-          tree="$(git rev-parse 'HEAD^{tree}')"
-          status="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" --jq '[.statuses[] | select(.context == "local-ci")][0].state // "none"')"
-          if git log -1 --format=%B | tr -d '\r' | grep -x "CI-Passed: $tree" >/dev/null || [ "$status" = success ]; then
-            echo "passed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::This commit is not signed as having passed CI, so nothing is released. Run scripts/ci.ps1 on main and push."
-            echo "passed=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Extract version from pyproject.toml
-        if: steps.check_ci.outputs.passed == 'true'
-        id: extract
-        run: |
-          VERSION=$(grep -m1 '^version\s*=' pyproject.toml | sed 's/version\s*=\s*"\(.*\)"/\1/')
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "Detected version: $VERSION"
-
-      - name: Check if release already exists
-        if: steps.check_ci.outputs.passed == 'true'
-        id: check
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if gh release view "v${{ steps.extract.outputs.version }}" > /dev/null 2>&1; then
-            echo "Release v${{ steps.extract.outputs.version }} already exists, skipping."
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Release v${{ steps.extract.outputs.version }} does not exist, creating."
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Combine checks
-        id: check_all
-        run: |
-          if [ "${{ steps.check_ci.outputs.passed }}" = "true" ] && [ "${{ steps.check.outputs.should_release }}" = "true" ]; then
-            echo "should_release=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "should_release=false" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Create release
-        if: steps.check_all.outputs.should_release == 'true'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release create "v${{ steps.extract.outputs.version }}" \
-            --title "CampaignMaster v${{ steps.extract.outputs.version }}" \
-            --generate-notes
+    uses: gamma2653/workflows/.github/workflows/changesets.yml@v1
+    with:
+      pr-title: Version CampaignMaster
+      publish: true
 
   package:
-    if: needs.create-release.outputs.should_release == 'true'
-    needs: [create-release]
+    if: needs.version.outputs.release == 'true'
+    needs: version
     runs-on: ${{ matrix.os }}
     permissions:
       contents: write
@@ -186,11 +132,11 @@ jobs:
         run: |
           cd executables
           if [[ "${{ runner.os }}" == "Windows" ]]; then
-            mv CampaignMasterGUI.exe "CampaignMasterGUI-v${{ needs.create-release.outputs.version }}-${{ matrix.platform }}.exe"
-            mv CampaignMasterWeb.exe "CampaignMasterWeb-v${{ needs.create-release.outputs.version }}-${{ matrix.platform }}.exe"
+            mv CampaignMasterGUI.exe "CampaignMasterGUI-v${{ needs.version.outputs.version }}-${{ matrix.platform }}.exe"
+            mv CampaignMasterWeb.exe "CampaignMasterWeb-v${{ needs.version.outputs.version }}-${{ matrix.platform }}.exe"
           else
-            mv CampaignMasterGUI "CampaignMasterGUI-v${{ needs.create-release.outputs.version }}-${{ matrix.platform }}"
-            mv CampaignMasterWeb "CampaignMasterWeb-v${{ needs.create-release.outputs.version }}-${{ matrix.platform }}"
+            mv CampaignMasterGUI "CampaignMasterGUI-v${{ needs.version.outputs.version }}-${{ matrix.platform }}"
+            mv CampaignMasterWeb "CampaignMasterWeb-v${{ needs.version.outputs.version }}-${{ matrix.platform }}"
           fi
 
       - name: Rename web executable for release (Windows ARM)
@@ -198,7 +144,7 @@ jobs:
         shell: bash
         run: |
           cd executables
-          mv CampaignMasterWeb.exe "CampaignMasterWeb-v${{ needs.create-release.outputs.version }}-${{ matrix.platform }}.exe"
+          mv CampaignMasterWeb.exe "CampaignMasterWeb-v${{ needs.version.outputs.version }}-${{ matrix.platform }}.exe"
 
       - name: Upload release assets
         if: matrix.os != 'windows-11-arm'
@@ -206,9 +152,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          gh release upload "v${{ needs.create-release.outputs.version }}" \
-            executables/CampaignMasterGUI-v${{ needs.create-release.outputs.version }}-${{ matrix.platform }}* \
-            executables/CampaignMasterWeb-v${{ needs.create-release.outputs.version }}-${{ matrix.platform }}*
+          gh release upload "v${{ needs.version.outputs.version }}" \
+            executables/CampaignMasterGUI-v${{ needs.version.outputs.version }}-${{ matrix.platform }}* \
+            executables/CampaignMasterWeb-v${{ needs.version.outputs.version }}-${{ matrix.platform }}*
 
       - name: Upload release assets (Windows ARM - web only)
         if: matrix.os == 'windows-11-arm'
@@ -216,5 +162,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
         run: |
-          gh release upload "v${{ needs.create-release.outputs.version }}" \
-            executables/CampaignMasterWeb-v${{ needs.create-release.outputs.version }}-${{ matrix.platform }}*
+          gh release upload "v${{ needs.version.outputs.version }}" \
+            executables/CampaignMasterWeb-v${{ needs.version.outputs.version }}-${{ matrix.platform }}*

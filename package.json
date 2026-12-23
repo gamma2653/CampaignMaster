@@ -1,5 +1,5 @@
 {
-  "name": "public",
+  "name": "campaign-master",
   "version": "1.3.0",
   "private": true,
   "type": "module",
@@ -12,9 +12,12 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:ui": "vitest --ui",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "changeset": "changeset",
+    "release-tools": "release-tools"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
     "@eslint/js": "^9.35.0",
     "@rsbuild/core": "^1.5.16",
     "@rsbuild/plugin-less": "^1.5.0",
@@ -34,6 +37,7 @@
     "globals": "^16.3.0",
     "jsdom": "^27.4.0",
     "prettier": "^3.6.2",
+    "release-tools": "https://github.com/gamma2653/workflows/releases/download/v1.0.0/release-tools-1.0.0.tgz",
     "tailwindcss": "^4.1.16",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.43.0",
@@ -53,5 +57,14 @@
     "postcss-loader": "^8.2.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
+  },
+  "releaseTools": {
+    "title": "CampaignMaster",
+    "versionIn": [
+      {
+        "file": "pyproject.toml",
+        "text": "version = \"{version}\""
+      }
+    ]
   }
 }
