@@ -1,54 +1,51 @@
 name: Release
 
+# CI runs on the developer's computer (scripts/ci.ps1), not here. A release is
+# made from a commit on main that says it passed: signed in its message, or
+# with a "local-ci" commit status, which may come after the push.
 on:
-  workflow_run:
-    workflows: [Test, Lint]
-    types: [completed]
+  push:
     branches: [main]
+  status:
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   create-release:
     if: >-
-      github.event.workflow_run.conclusion == 'success' &&
-      (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'workflow_dispatch')
+      github.ref == 'refs/heads/main' &&
+      (github.event_name != 'status' ||
+      (github.event.context == 'local-ci' && github.event.state == 'success' && github.event.sha == github.sha))
     runs-on: ubuntu-latest
     permissions:
       contents: write
-      actions: read
+      statuses: read
     outputs:
       version: ${{ steps.extract.outputs.version }}
       should_release: ${{ steps.check_all.outputs.should_release }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check that both Test and Lint workflows succeeded
-        id: check_workflows
+      - name: Check that the commit passed CI
+        id: check_ci
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          COMMIT_SHA="${{ github.event.workflow_run.head_sha }}"
-
-          # Get the other workflow's status (the one that didn't trigger this run)
-          TRIGGERING_WORKFLOW="${{ github.event.workflow_run.name }}"
-          if [ "$TRIGGERING_WORKFLOW" = "Test" ]; then
-            OTHER_WORKFLOW="Lint"
+          # Signed by scripts/ci.ps1, or tested by HERA (the "local-ci" commit status).
+          tree="$(git rev-parse 'HEAD^{tree}')"
+          status="$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/status" --jq '[.statuses[] | select(.context == "local-ci")][0].state // "none"')"
+          if git log -1 --format=%B | tr -d '\r' | grep -x "CI-Passed: $tree" >/dev/null || [ "$status" = success ]; then
+            echo "passed=true" >> "$GITHUB_OUTPUT"
           else
-            OTHER_WORKFLOW="Test"
-          fi
-
-          # Check if the other workflow also succeeded for this commit
-          OTHER_STATUS=$(gh run list --workflow="$OTHER_WORKFLOW" --commit="$COMMIT_SHA" --json conclusion --jq '.[0].conclusion // "none"')
-
-          if [ "$OTHER_STATUS" != "success" ]; then
-            echo "Other workflow ($OTHER_WORKFLOW) has not succeeded yet (status: $OTHER_STATUS). Skipping."
-            echo "both_succeeded=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "Both workflows succeeded."
-            echo "both_succeeded=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::This commit is not signed as having passed CI, so nothing is released. Run scripts/ci.ps1 on main and push."
+            echo "passed=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Extract version from pyproject.toml
-        if: steps.check_workflows.outputs.both_succeeded == 'true'
+        if: steps.check_ci.outputs.passed == 'true'
         id: extract
         run: |
           VERSION=$(grep -m1 '^version\s*=' pyproject.toml | sed 's/version\s*=\s*"\(.*\)"/\1/')
@@ -56,7 +53,7 @@ jobs:
           echo "Detected version: $VERSION"
 
       - name: Check if release already exists
-        if: steps.check_workflows.outputs.both_succeeded == 'true'
+        if: steps.check_ci.outputs.passed == 'true'
         id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -72,7 +69,7 @@ jobs:
       - name: Combine checks
         id: check_all
         run: |
-          if [ "${{ steps.check_workflows.outputs.both_succeeded }}" = "true" ] && [ "${{ steps.check.outputs.should_release }}" = "true" ]; then
+          if [ "${{ steps.check_ci.outputs.passed }}" = "true" ] && [ "${{ steps.check.outputs.should_release }}" = "true" ]; then
             echo "should_release=true" >> "$GITHUB_OUTPUT"
           else
             echo "should_release=false" >> "$GITHUB_OUTPUT"
