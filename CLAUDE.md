@@ -405,9 +405,9 @@ GUI widgets (`gui/widgets/planning.py`) dynamically generate forms from Pydantic
 
 ## CI/CD
 
-- `.github/workflows/test.yml`: **test** (multi-platform Python tests: Ubuntu/Windows/macOS, Python 3.12 + 3.13) and **frontend-test** (frontend tests and linting)
-- `.github/workflows/lint.yml`: **lint** (auto-formatting with black + isort, commits fixes automatically)
-- `.github/workflows/release.yml`: **create-release** (GitHub release creation, triggered after both Test and Lint succeed on main) and **package** (cross-platform executable packaging)
+- CI runs on the developer's computer, not on GitHub: `./scripts/ci.ps1` runs the jobs in `ci.json` on `HEAD`. When every job passes, it signs the commit: it adds the line `CI-Passed: <hash>` to the message, where the hash is the id of the commit's tree. A commit that was already pushed gets an empty signed commit on top instead. `./scripts/ci.ps1 -Verify` checks the line. It needs PowerShell 7 and Docker, and uv for the Windows jobs
+- Jobs: `tests-*` (Python 3.12 + 3.13 on Linux, in Docker), `tests-windows-*` (the same on Windows), `frontend` (frontend tests and linting) and `lint` (`black --check` and `isort --check-only`; it changes nothing, so run `poetry run black .` and `poetry run isort .` before committing)
+- `.github/workflows/release.yml`: **create-release** (GitHub release creation, when `main` has a new version and its last commit is signed as having passed CI, or has a successful `local-ci` commit status) and **package** (cross-platform executable packaging)
 
 ## Logging
 
