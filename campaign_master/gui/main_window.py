@@ -172,7 +172,8 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
 
         # Description
         desc_label = QtWidgets.QLabel(
-            "A companion application for TTRPG game masters,\n" "supporting campaign planning and execution."
+            "A companion application for TTRPG game masters,\n"
+            "supporting campaign planning and execution."
         )
         desc_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(desc_label)

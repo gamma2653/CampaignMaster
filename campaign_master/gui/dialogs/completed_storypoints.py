@@ -64,22 +64,18 @@ class CompletedStorypointsDialog(QtWidgets.QDialog):
         self.tree.setHeaderLabels(["Story point / session", "Session date", "Notes"])
         self.tree.setWordWrap(True)
         for point in completed:
-            point_item = QtWidgets.QTreeWidgetItem(
-                [
-                    f"{point.name or UNNAMED_POINT_TEXT} ({point.point_id})",
-                    "",
-                    sessions_text(len(point.completions)),
-                ]
-            )
+            point_item = QtWidgets.QTreeWidgetItem([
+                f"{point.name or UNNAMED_POINT_TEXT} ({point.point_id})",
+                "",
+                sessions_text(len(point.completions)),
+            ])
             point_item.setData(0, QtCore.Qt.ItemDataRole.UserRole, str(point.point_id))
             for completion in point.completions:
-                session_item = QtWidgets.QTreeWidgetItem(
-                    [
-                        f"{completion.title or UNTITLED_SESSION_TEXT} ({completion.execution_id})",
-                        completion.session_date or NO_DATE_TEXT,
-                        completion.notes,
-                    ]
-                )
+                session_item = QtWidgets.QTreeWidgetItem([
+                    f"{completion.title or UNTITLED_SESSION_TEXT} ({completion.execution_id})",
+                    completion.session_date or NO_DATE_TEXT,
+                    completion.notes,
+                ])
                 session_item.setToolTip(2, notes_tooltip(completion.notes))
                 session_item.setData(0, QtCore.Qt.ItemDataRole.UserRole, str(completion.execution_id))
                 point_item.addChild(session_item)

@@ -28,13 +28,11 @@ MALFORMED_CREATES = [
     pytest.param(
         "arc",
         {
-            "segments": [
-                {
-                    "obj_id": {"prefix": "S", "numeric": 0},
-                    "start": {"prefix": "P"},
-                    "end": {"prefix": "P", "numeric": 0},
-                }
-            ]
+            "segments": [{
+                "obj_id": {"prefix": "S", "numeric": 0},
+                "start": {"prefix": "P"},
+                "end": {"prefix": "P", "numeric": 0},
+            }]
         },
         "segments[0].start",
         id="arc-segment-start-no-numeric",

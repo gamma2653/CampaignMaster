@@ -173,15 +173,13 @@ class TestArcSegmentRelationship:
         arc_data = {
             "name": "Test Arc",
             "description": "An arc with segments",
-            "segments": [
-                {
-                    "obj_id": segment["obj_id"],
-                    "name": segment["name"],
-                    "description": segment["description"],
-                    "start": segment["start"],
-                    "end": segment["end"],
-                }
-            ],
+            "segments": [{
+                "obj_id": segment["obj_id"],
+                "name": segment["name"],
+                "description": segment["description"],
+                "start": segment["start"],
+                "end": segment["end"],
+            }],
         }
 
         response = test_client.post("/api/campaign/a", json=arc_data)
