@@ -56,7 +56,9 @@ function CampaignPlanEditForm() {
     );
   }
 
-  if (error) {
+  // Only when there is no plan to show: a failed refetch (one follows every
+  // save) keeps the loaded plan, and must not take the form and its edits away.
+  if (error && !campaign) {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="text-red-400">

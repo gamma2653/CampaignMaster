@@ -115,19 +115,20 @@ export function formToPlan(form: PlanFormValues): CampaignPlan {
   };
 }
 
-function repeatedName(pairs: NameValue<unknown>[]): string | null {
+function firstRepeated(texts: string[]): string | null {
   const seen = new Set<string>();
-  for (const { name } of pairs) {
-    if (seen.has(name)) return name;
-    seen.add(name);
+  for (const text of texts) {
+    if (seen.has(text)) return text;
+    seen.add(text);
   }
   return null;
 }
 
 /**
  * What in the form could not be saved as entered, or null: two attributes,
- * skills or properties of one name (only the last would be kept), or a
- * prerequisite that is not an objective's ID.
+ * skills or properties of one name (only the last would be kept), a
+ * prerequisite that is not an objective's ID, or a prerequisite or inventory
+ * item listed twice (the server stores each link once).
  */
 export function planFormProblem(form: PlanFormValues): string | null {
   const lists: Array<[string, string, NameValue<unknown>[]]> = [];
@@ -141,15 +142,32 @@ export function planFormProblem(form: PlanFormValues): string | null {
     lists.push([owner, 'properties', item.properties]);
   });
   for (const [owner, kind, pairs] of lists) {
-    const name = repeatedName(pairs);
+    const name = firstRepeated(pairs.map((pair) => pair.name));
     if (name !== null) return `${owner} has two ${kind} named "${name}".`;
   }
+  for (const [i, character] of form.characters.entries()) {
+    // A numeric of 0 is a row not filled in yet: it names no item.
+    const items = character.inventory.filter((id) => id.numeric !== 0);
+    const item = firstRepeated(items.map(idKey));
+    if (item !== null) {
+      const owner = `Character ${entityDisplayName(character) || i + 1}`;
+      return `${owner} has ${item} twice in the inventory.`;
+    }
+  }
   for (const [i, objective] of form.objectives.entries()) {
+    const owner = `Objective ${entityDisplayName(objective) || i + 1}`;
+    const named: string[] = [];
     for (const text of objective.prerequisites) {
-      if (text.trim() && !readObjectiveID(text)) {
-        const owner = `Objective ${entityDisplayName(objective) || i + 1}`;
+      if (!text.trim()) continue;
+      const id = readObjectiveID(text);
+      if (!id) {
         return `${owner} has the prerequisite "${text}", which is not an objective ID such as O-1.`;
       }
+      named.push(idKey(id));
+    }
+    const repeated = firstRepeated(named);
+    if (repeated !== null) {
+      return `${owner} has the prerequisite ${repeated} twice.`;
     }
   }
   return null;

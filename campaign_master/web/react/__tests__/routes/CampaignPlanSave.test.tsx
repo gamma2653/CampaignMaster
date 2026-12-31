@@ -14,13 +14,14 @@ import { PREFIXES } from '../../schemas';
 import type { CampaignPlan } from '../../schemas';
 
 const mockSave = vi.fn();
-let mockStored: CampaignPlan;
+let mockStored: CampaignPlan | undefined;
+let mockLoadError: Error | null = null;
 
 vi.mock('../../query', () => ({
   useCampaignPlanByID: () => ({
     data: mockStored,
     isLoading: false,
-    error: null,
+    error: mockLoadError,
   }),
   useUpdateCampaignPlan: () => ({ mutateAsync: mockSave, isPending: false }),
   useObjective: () => ({ data: [], isLoading: false }),
@@ -62,6 +63,7 @@ describe('Campaign plan page: saving', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    mockLoadError = null;
     mockStored = createMockCampaign({
       characters: [createMockCharacter({ attributes: { Luck: 0 } })],
     });
@@ -122,6 +124,30 @@ describe('Campaign plan page: saving', () => {
     );
     expect(hasUnsavedChanges()).toBe(true);
   });
+
+  it('keeps the form and its changes when the plan cannot be fetched again', async () => {
+    const { rerender } = render(<CampaignPlanPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add Story Point' }));
+    await waitFor(() => expect(hasUnsavedChanges()).toBe(true));
+
+    // As after a failed refetch: an error, with the plan loaded before.
+    mockLoadError = new Error('Fetch failed: 500');
+    rerender(<CampaignPlanPage />);
+
+    expect(saveButton()).toBeInTheDocument();
+    expect(screen.getByText(/P-\(New\)/)).toBeInTheDocument();
+    expect(hasUnsavedChanges()).toBe(true);
+  });
+
+  it('says why a plan could not be loaded', () => {
+    mockStored = undefined;
+    mockLoadError = new Error('Fetch failed: 500');
+    render(<CampaignPlanPage />);
+
+    expect(
+      screen.getByText('Error loading campaign: Fetch failed: 500'),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('planForm', () => {
@@ -171,6 +197,26 @@ describe('planForm', () => {
     ];
     expect(planFormProblem(form)).toBe(
       'Character Test Character has two attributes named "Luck".',
+    );
+  });
+
+  it('reports a prerequisite listed twice, however it is typed', () => {
+    const form = planToForm(plan);
+    form.objectives[0].prerequisites = ['O-2', '', ' o-2 '];
+    expect(planFormProblem(form)).toBe(
+      'Objective Test objective description has the prerequisite O-2 twice.',
+    );
+  });
+
+  it('reports an item listed twice in an inventory, but not rows left at 0', () => {
+    const itemID = (numeric: number) => ({ prefix: PREFIXES.ITEM, numeric });
+    const form = planToForm(plan);
+    form.characters[0].inventory = [itemID(0), itemID(5), itemID(0)];
+    expect(planFormProblem(form)).toBeNull();
+
+    form.characters[0].inventory = [itemID(5), itemID(5)];
+    expect(planFormProblem(form)).toBe(
+      'Character Test Character has I-5 twice in the inventory.',
     );
   });
 

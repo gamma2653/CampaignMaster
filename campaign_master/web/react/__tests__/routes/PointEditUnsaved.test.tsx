@@ -133,6 +133,20 @@ describe('Story point edit page: unsaved changes', () => {
     expect(mockUseUnsavedChanges).toHaveBeenLastCalledWith(first, first);
   });
 
+  it('keeps the form when the point cannot be fetched again', () => {
+    const { rerender, getByText } = render(<PointEditPage />);
+
+    // As after a failed refetch: an error, with the point loaded before.
+    mockUsePointByID.mockReturnValue({
+      data: first,
+      isLoading: false,
+      error: new Error('Fetch failed: 500'),
+    });
+    rerender(<PointEditPage />);
+
+    expect(getByText('PointGroup Mock')).toBeInTheDocument();
+  });
+
   it('starts a new form when another point opens on the same route', () => {
     const { rerender } = render(<PointEditPage />);
 

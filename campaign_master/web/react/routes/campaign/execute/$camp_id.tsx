@@ -306,7 +306,9 @@ function RouteComponent() {
   };
 
   if (isLoading) return <div className="p-8">Loading execution...</div>;
-  if (error)
+  // Only when there is no session to show: a failed refetch (one follows every
+  // save) keeps the loaded session, and must not hide the form and its edits.
+  if (error && !ex)
     return <div className="p-8 text-red-400">Error: {error.message}</div>;
   if (!ex) return <div className="p-8">Execution not found.</div>;
 

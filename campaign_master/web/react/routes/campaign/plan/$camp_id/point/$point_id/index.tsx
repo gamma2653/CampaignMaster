@@ -26,7 +26,10 @@ function PointDetailComponent() {
   const { data: point, isLoading, error } = usePointByID(pointID);
 
   if (isLoading) return <div className="p-4">Loading point...</div>;
-  if (error) return <div className="p-4 text-red-500">Error loading point</div>;
+  // Only when there is no point to show: a failed refetch (one follows every
+  // save) keeps the loaded point, and must not take the form and its edits away.
+  if (error && !point)
+    return <div className="p-4 text-red-500">Error loading point</div>;
   if (!point) return <div className="p-4">Point not found</div>;
 
   // The form starts from the loaded point, so nothing counts as unsaved before
