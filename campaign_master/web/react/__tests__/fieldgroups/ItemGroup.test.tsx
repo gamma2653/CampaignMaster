@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { PREFIXES } from '../../schemas';
 
@@ -233,6 +233,26 @@ describe('ItemGroup', () => {
       expect(
         screen.getByPlaceholderText('New Property Name'),
       ).toBeInTheDocument();
+    });
+
+    it('should add the property name typed for the second item on the page', () => {
+      render(
+        <>
+          <ItemGroup />
+          <ItemGroup />
+        </>,
+      );
+      const input = screen.getAllByPlaceholderText('New Property Name')[1];
+      fireEvent.change(input, { target: { value: 'Weight' } });
+      fireEvent.click(
+        screen.getAllByRole('button', { name: 'Add Property' })[1],
+      );
+
+      expect(mockPushValueHandlers.properties).toHaveBeenCalledWith({
+        name: 'Weight',
+        value: '',
+      });
+      expect(input).toHaveValue('');
     });
 
     it('should render empty properties area when no properties', () => {

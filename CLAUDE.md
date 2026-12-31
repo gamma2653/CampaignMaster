@@ -225,7 +225,7 @@ File-based routing in `web/react/routes/`:
 - `generateShallowQueries<ID, Ret>(prefixes)` → `[useData, useDataByID]` tuple
 - `generateCreateMutation`, `generateUpdateMutation`, `generateDeleteMutation` — typed mutation hooks
 - All 11 entity types have pre-generated hooks exported from this file
-- A write to a plan, or to anything a plan holds, invalidates the queries of all of them (`refreshAfterWrite`)
+- A write to a plan, or to anything a plan holds, refreshes the queries of all of them (`refreshAfterWrite`): those on screen are fetched again, and cached copies no page is showing are dropped, so that no form starts from an old one
 
 ### Saving
 

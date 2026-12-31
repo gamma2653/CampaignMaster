@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { withFieldGroup } from '../ctx';
 import { PREFIXES } from '../../../../schemas';
 import type { ItemFormValues } from '../../../planning/planForm';
@@ -41,6 +41,9 @@ export const ItemGroup = withFieldGroup({
       () => group.state.values.obj_id,
       [group.state.values.obj_id],
     );
+
+    // A ref, not a DOM id: a plan shows one of these inputs per item.
+    const newPropertyName = useRef<HTMLInputElement>(null);
 
     return (
       <div className="flex flex-col gap-2 relative">
@@ -106,22 +109,20 @@ export const ItemGroup = withFieldGroup({
                   </div>
                 ))}
                 <input
+                  ref={newPropertyName}
                   type="text"
                   placeholder="New Property Name"
-                  id="new-property-name"
                 />
                 <button
                   type="button"
                   className="add-button"
                   onClick={() => {
-                    const new_property_name_field = document.getElementById(
-                      'new-property-name',
-                    ) as HTMLInputElement;
+                    const input = newPropertyName.current;
                     field.pushValue({
-                      name: new_property_name_field.value || 'Unnamed Property',
+                      name: input?.value || 'Unnamed Property',
                       value: '',
                     });
-                    new_property_name_field.value = '';
+                    if (input) input.value = '';
                   }}
                 >
                   Add Property

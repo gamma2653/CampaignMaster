@@ -10,6 +10,7 @@ import {
   createMockCharacter,
   createMockLocation,
   createMockItem,
+  createTestQueryClient,
 } from './test-utils';
 import { PREFIXES } from '../schemas';
 
@@ -46,6 +47,7 @@ import {
   useCreateCampaignPlan,
   useUpdateCampaignPlan,
   useDeleteCampaignPlan,
+  useUpdatePoint,
 } from '../query';
 
 describe('Query Hooks', () => {
@@ -228,6 +230,56 @@ describe('Query Hooks', () => {
         headers: {},
       });
     });
+  });
+});
+
+describe('Cached copies after a write', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it('should drop unused copies of plans and fetch again what is shown', async () => {
+    const point = createMockPoint();
+    mockFetch.mockImplementation(async (_url: string, init?: RequestInit) => ({
+      ok: true,
+      json: async () => (init?.method ? point : [point]),
+    }));
+    const reads = () =>
+      mockFetch.mock.calls.filter(([, init]) => !init?.method);
+
+    const queryClient = createTestQueryClient();
+    const plan = createMockCampaign();
+    const planKey = [[PREFIXES.CAMPAIGN_PLAN], plan.obj_id];
+    const sessionsKey = [[PREFIXES.EXECUTION]];
+    queryClient.setQueryData(planKey, plan);
+    queryClient.setQueryData(sessionsKey, []);
+
+    const { result } = renderHook(
+      () => ({ points: usePoint(), update: useUpdatePoint() }),
+      {
+        wrapper: ({ children }: { children: React.ReactNode }) => (
+          <QueryClientProvider client={queryClient}>
+            {children}
+          </QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(result.current.points.isSuccess).toBe(true));
+    expect(reads()).toHaveLength(1);
+
+    result.current.update.mutate(point);
+    await waitFor(() => expect(result.current.update.isSuccess).toBe(true));
+
+    // A plan page opened now must not start from the plan as it was.
+    expect(queryClient.getQueryData(planKey)).toBeUndefined();
+    // Sessions hold no story points: their copies are still good.
+    expect(queryClient.getQueryData(sessionsKey)).toEqual([]);
+    await waitFor(() => expect(reads()).toHaveLength(2));
+    expect(reads()[1][0]).toBe('/api/campaign/p');
   });
 });
 

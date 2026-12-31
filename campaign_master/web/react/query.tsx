@@ -78,9 +78,13 @@ const PLAN_PREFIXES: string[] = [
 // Fetch again what a write to this type changed. A write to a plan or to
 // something in one changes both: a plan's form filled from an old copy would
 // save the old text over a story point edited on its own page.
+// Copies no page is showing are dropped, not just marked as old: the next page
+// to open would fill its form from one, and keep it if typed in before the
+// new copy arrives.
 function refreshAfterWrite(queryClient: QueryClient, prefix: string) {
   const changed = PLAN_PREFIXES.includes(prefix) ? PLAN_PREFIXES : [prefix];
   for (const each of changed) {
+    queryClient.removeQueries({ queryKey: [[each]], type: 'inactive' });
     queryClient.invalidateQueries({ queryKey: [[each]] });
   }
 }

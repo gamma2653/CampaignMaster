@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
 import { PREFIXES } from '../../schemas';
 
@@ -309,6 +309,34 @@ describe('CharacterGroup', () => {
       render(<CharacterGroup />);
       expect(screen.getByPlaceholderText('New Skill Name')).toBeInTheDocument();
     });
+  });
+
+  describe('with several characters on the page', () => {
+    it.each([
+      ['Attribute', 'attributes'],
+      ['Skill', 'skills'],
+    ])(
+      'should add the %s name typed for the second character',
+      (kind, list) => {
+        render(
+          <>
+            <CharacterGroup />
+            <CharacterGroup />
+          </>,
+        );
+        const input = screen.getAllByPlaceholderText(`New ${kind} Name`)[1];
+        fireEvent.change(input, { target: { value: 'Luck' } });
+        fireEvent.click(
+          screen.getAllByRole('button', { name: `Add ${kind}` })[1],
+        );
+
+        expect(mockPushValueHandlers[list]).toHaveBeenCalledWith({
+          name: 'Luck',
+          value: 0,
+        });
+        expect(input).toHaveValue('');
+      },
+    );
   });
 
   describe('inventory array', () => {
