@@ -195,8 +195,8 @@ describe('SegmentGroup', () => {
       });
     });
 
-    it('should have default end point', () => {
-      expect(defaultValues.end).toEqual({ prefix: PREFIXES.POINT, numeric: 1 });
+    it('should have no end point until one is chosen', () => {
+      expect(defaultValues.end).toEqual({ prefix: PREFIXES.POINT, numeric: 0 });
     });
   });
 

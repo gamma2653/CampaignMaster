@@ -161,6 +161,7 @@ function RouteComponent() {
           filledRef.current = { id, values: saving };
           markSaved(saving);
         },
+        onError: (err) => alert(`Failed to save execution: ${err.message}`),
       },
     );
   };
@@ -172,6 +173,7 @@ function RouteComponent() {
         // Deleting discarded the session: leave without asking about it.
         onSuccess: () =>
           navigate({ to: '/campaign/execute', ignoreBlocker: true }),
+        onError: (err) => alert(`Failed to delete execution: ${err.message}`),
       });
     }
   };

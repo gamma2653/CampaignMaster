@@ -150,6 +150,32 @@ describe('Agent settings: unsaved changes', () => {
     expect(mockRefetch).toHaveBeenCalled();
   });
 
+  it('shows and saves a temperature of 0 as 0', () => {
+    mockAgents = [{ ...AGENTS[0], temperature: 0 }];
+    render(<AgentSettingsPage />);
+    pick('Agent One');
+
+    expect(screen.getByLabelText('Temperature: 0.0')).toHaveValue('0');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(mockUpdateMutate.mock.calls[0][0].temperature).toBe(0);
+  });
+
+  it('says why an agent was not saved or added', () => {
+    const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    render(<AgentSettingsPage />);
+    pick('Agent One');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    mockUpdateMutate.mock.calls[0][1].onError(new Error('Refused'));
+    expect(alertSpy).toHaveBeenCalledWith('Failed to save agent: Refused');
+    expect(mockMarkSaved).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: '+ Add' }));
+    mockCreateMutate.mock.calls[0][1].onError(new Error('Refused'));
+    expect(alertSpy).toHaveBeenCalledWith('Failed to add agent: Refused');
+    alertSpy.mockRestore();
+  });
+
   it('keeps edits typed while the save was in flight when the agents are fetched again', () => {
     const { rerender } = render(<AgentSettingsPage />);
     pick('Agent One');

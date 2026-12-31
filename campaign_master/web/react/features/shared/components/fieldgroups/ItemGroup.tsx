@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { withFieldGroup } from '../ctx';
-import { Item, PREFIXES } from '../../../../schemas';
+import { PREFIXES } from '../../../../schemas';
+import type { ItemFormValues } from '../../../planning/planForm';
 import type { CampaignContext } from '../../../ai/types';
 
 export const defaultValues = {
@@ -12,7 +13,7 @@ export const defaultValues = {
   type_: '',
   description: '',
   properties: [] as { name: string; value: string }[],
-} as Item;
+} as ItemFormValues;
 
 export const ItemGroup = withFieldGroup({
   defaultValues,

@@ -6,6 +6,8 @@ import {
   defaultValues,
 } from '../../../../../../features/shared/components/fieldgroups/PointGroup';
 import { useUnsavedChanges } from '../../../../../../features/shared/unsavedChanges';
+import { useCreatePoint } from '../../../../../../query';
+import type { Point } from '../../../../../../schemas';
 
 export const Route = createFileRoute('/campaign/plan/$camp_id/point/new/')({
   component: PointCreateComponent,
@@ -14,42 +16,33 @@ export const Route = createFileRoute('/campaign/plan/$camp_id/point/new/')({
 function PointCreateComponent() {
   const { camp_id } = Route.useParams();
   const router = useRouter();
+  const createMutation = useCreatePoint();
 
   const pointOpts = formOptions({
     defaultValues,
     onSubmit: async ({ value }) => {
+      let created: Point;
       try {
-        const response = await fetch('/api/campaign/p', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            name: value.name,
-            description: value.description,
-            objective: value.objective,
-          }),
+        created = await createMutation.mutateAsync({
+          name: value.name,
+          description: value.description,
+          objective: value.objective,
         });
-
-        if (response.ok) {
-          const created = await response.json();
-          markSaved(value);
-          alert('Point created successfully!');
-          // The point is created: opening it never asks about unsaved changes.
-          router.navigate({
-            to: '/campaign/plan/$camp_id/point/$point_id',
-            params: {
-              camp_id,
-              point_id: created.obj_id.numeric.toString(),
-            },
-            ignoreBlocker: true,
-          });
-        } else {
-          alert('Failed to create point');
-        }
-      } catch {
-        alert('Error creating point');
+      } catch (err) {
+        alert(`Failed to create point: ${(err as Error).message}`);
+        return;
       }
+      markSaved(value);
+      alert('Point created successfully!');
+      // The point is created: opening it never asks about unsaved changes.
+      router.navigate({
+        to: '/campaign/plan/$camp_id/point/$point_id',
+        params: {
+          camp_id,
+          point_id: created.obj_id.numeric.toString(),
+        },
+        ignoreBlocker: true,
+      });
     },
   });
 

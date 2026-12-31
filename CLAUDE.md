@@ -225,6 +225,15 @@ File-based routing in `web/react/routes/`:
 - `generateShallowQueries<ID, Ret>(prefixes)` → `[useData, useDataByID]` tuple
 - `generateCreateMutation`, `generateUpdateMutation`, `generateDeleteMutation` — typed mutation hooks
 - All 11 entity types have pre-generated hooks exported from this file
+- A write to a plan, or to anything a plan holds, invalidates the queries of all of them (`refreshAfterWrite`)
+
+### Saving
+
+- **Always write through the mutation hooks**, never a bare `fetch`: they send the Bearer token every `/api` route requires, and their error message is the server's reason (`errorDetail` in `auth.ts`)
+- **Every `mutate` shows its error**, in an `onError` or on the page. In a TanStack form's `onSubmit`, await `mutateAsync`: the submit button stays disabled until the save ends, so nothing is created twice
+- **Default with `??`, not `||`**, where 0 or an empty text is a value the user can choose
+- **The plan's form has its own shape** (`features/planning/planForm.ts`): attributes, skills and properties are lists of name and value, prerequisites are text. `planToForm` and `formToPlan` convert, and `planFormProblem` names what could not be saved as entered
+- **New members of a plan take their saved IDs** from the response (`adoptSavedIds`). The server creates a record for every placeholder ID (numeric 0) it is sent, so one left in the form would be created again by the next save
 
 ### Frontend Build & Test
 

@@ -1,5 +1,5 @@
 import { createFileRoute, useRouter } from '@tanstack/react-router';
-import { usePointByID } from '../../../../../../query';
+import { usePointByID, useUpdatePoint } from '../../../../../../query';
 import { formOptions, useStore } from '@tanstack/react-form';
 import { useAppForm } from '../../../../../../features/shared/components/ctx';
 import {
@@ -32,45 +32,30 @@ function PointDetailComponent() {
   // The form starts from the loaded point, so nothing counts as unsaved before
   // it is typed in. Keyed by the point: opening another point on this route
   // starts a new form, never one still holding the last point's values.
-  return <PointEditForm key={point_id} point={point} point_id={point_id} />;
+  return <PointEditForm key={point_id} point={point} />;
 }
 
-function PointEditForm({
-  point,
-  point_id,
-}: {
-  point: Point;
-  point_id: string;
-}) {
+function PointEditForm({ point }: { point: Point }) {
   const router = useRouter();
+  const updateMutation = useUpdatePoint();
 
   const pointOpts = formOptions({
     defaultValues: point,
     onSubmit: async ({ value }) => {
       try {
-        const response = await fetch(`/api/campaign/p/${point_id}`, {
-          method: 'PUT',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            obj_id: value.obj_id,
-            name: value.name,
-            description: value.description,
-            objective: value.objective,
-          }),
+        await updateMutation.mutateAsync({
+          obj_id: value.obj_id,
+          name: value.name,
+          description: value.description,
+          objective: value.objective,
         });
-
-        if (response.ok) {
-          markSaved(value);
-          alert('Point updated successfully!');
-          router.invalidate();
-        } else {
-          alert('Failed to update point');
-        }
-      } catch {
-        alert('Error updating point');
+      } catch (err) {
+        alert(`Failed to update point: ${(err as Error).message}`);
+        return;
       }
+      markSaved(value);
+      alert('Point updated successfully!');
+      router.invalidate();
     },
   });
 

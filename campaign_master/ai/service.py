@@ -290,8 +290,8 @@ class AICompletionService:
         request = CompletionRequest(
             prompt=prompt,
             context=context or {},
-            max_tokens=max_tokens or default_agent.max_tokens,
-            temperature=temperature or default_agent.temperature,
+            max_tokens=default_agent.max_tokens if max_tokens is None else max_tokens,
+            temperature=default_agent.temperature if temperature is None else temperature,
             system_prompt=default_agent.system_prompt,
         )
         logger.debug("Sending completion request to provider %s", default_agent.provider_type)
@@ -338,8 +338,8 @@ class AICompletionService:
         request = CompletionRequest(
             prompt=prompt,
             context=context or {},
-            max_tokens=max_tokens or default_agent.max_tokens,
-            temperature=temperature or default_agent.temperature,
+            max_tokens=default_agent.max_tokens if max_tokens is None else max_tokens,
+            temperature=default_agent.temperature if temperature is None else temperature,
             system_prompt=default_agent.system_prompt,
         )
 

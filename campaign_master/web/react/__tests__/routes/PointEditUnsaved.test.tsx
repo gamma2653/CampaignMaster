@@ -14,9 +14,11 @@ import { PREFIXES } from '../../schemas';
 import type { Point } from '../../schemas';
 
 const mockUsePointByID = vi.fn();
+const mockUpdatePoint = vi.fn();
 
 vi.mock('../../query', () => ({
   usePointByID: (id: unknown) => mockUsePointByID(id),
+  useUpdatePoint: () => ({ mutateAsync: mockUpdatePoint }),
 }));
 
 const mockUseParams = vi.fn();
@@ -118,7 +120,6 @@ describe('Story point edit page: unsaved changes', () => {
 
   afterEach(() => {
     alertSpy.mockRestore();
-    vi.unstubAllGlobals();
   });
 
   it('holds no form while the point loads', () => {
@@ -142,30 +143,25 @@ describe('Story point edit page: unsaved changes', () => {
   });
 
   it('marks the point saved once the update succeeds', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }));
+    const edited = { ...first, name: 'Renamed' };
+    mockUpdatePoint.mockResolvedValue(edited);
     render(<PointEditPage />);
 
-    const edited = { ...first, name: 'Renamed' };
     await submit!({ value: edited });
 
+    expect(mockUpdatePoint).toHaveBeenCalledWith(edited);
     expect(mockMarkSaved).toHaveBeenCalledWith(edited);
   });
 
-  it('keeps the changes unsaved when the update is refused', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false }));
+  it('keeps the changes unsaved, and says why, when the update fails', async () => {
+    mockUpdatePoint.mockRejectedValue(new Error('Point not found'));
     render(<PointEditPage />);
 
     await submit!({ value: { ...first, name: 'Renamed' } });
 
-    expect(mockMarkSaved).not.toHaveBeenCalled();
-  });
-
-  it('keeps the changes unsaved when the update cannot be sent', async () => {
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
-    render(<PointEditPage />);
-
-    await submit!({ value: { ...first, name: 'Renamed' } });
-
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Failed to update point: Point not found',
+    );
     expect(mockMarkSaved).not.toHaveBeenCalled();
   });
 });

@@ -8,7 +8,9 @@ import { ChevronDownIcon } from '@heroicons/react/20/solid';
 import clsx from 'clsx';
 
 import { withFieldGroup } from '../ctx';
-import { Arc, CampaignPlan, Point, PREFIXES } from '../../../../schemas';
+import { Arc, Point, PREFIXES } from '../../../../schemas';
+import { formToPlan } from '../../../planning/planForm';
+import type { PlanFormValues } from '../../../planning/planForm';
 import type { CampaignContext } from '../../../ai/types';
 import { ArcGroup, defaultValues as arcDefaultValues } from './ArcGroup';
 import {
@@ -40,14 +42,14 @@ const defaultValues = {
   items: [],
   rules: [],
   objectives: [],
-} as CampaignPlan;
+} as PlanFormValues;
 
 export const CampaignPlanGroup = withFieldGroup({
   defaultValues,
   render: ({ group }) => {
     // Create a function to get the full campaign context for AI completions
     const getCampaignContext = useCallback((): CampaignContext => {
-      const values = group.state.values;
+      const values = formToPlan(group.state.values);
       return {
         title: values.title,
         version: values.version,

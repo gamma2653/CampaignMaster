@@ -31,6 +31,7 @@ const RouteComponent = () => {
             params: { camp_id: String(created.obj_id.numeric) },
           });
         },
+        onError: (err) => alert(`Failed to create execution: ${err.message}`),
       },
     );
   };
@@ -38,7 +39,9 @@ const RouteComponent = () => {
   const handleDelete = (id: AnyID, e: React.MouseEvent) => {
     e.stopPropagation();
     if (confirm('Delete this execution?')) {
-      deleteMutation.mutate(id);
+      deleteMutation.mutate(id, {
+        onError: (err) => alert(`Failed to delete execution: ${err.message}`),
+      });
     }
   };
 

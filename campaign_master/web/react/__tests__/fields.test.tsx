@@ -277,10 +277,31 @@ describe('PointSelectField', () => {
     expect(select).toHaveAttribute('id', 'point-select');
   });
 
-  it('should render empty when no points provided', () => {
-    render(<PointSelectField label="Point" />);
-    const select = screen.getByRole('combobox');
-    expect(select.children.length).toBe(0);
+  it('should show no point as None, not as the first point', () => {
+    (mockFieldState as { value: { prefix: string; numeric: number } }).value = {
+      prefix: 'P',
+      numeric: 0,
+    };
+    render(<PointSelectField label="Point" points={[createMockPoint()]} />);
+    expect(screen.getByRole('combobox')).toHaveDisplayValue('None');
+  });
+
+  it('should show a point that is not in the list as what it is', () => {
+    render(<PointSelectField label="Point" points={[]} />);
+    expect(screen.getByRole('combobox')).toHaveDisplayValue(
+      'P-1 (not in this plan)',
+    );
+  });
+
+  it('should not offer a point that has not been saved yet', () => {
+    const unsaved = createMockPoint({
+      obj_id: { prefix: 'P', numeric: 0 },
+      name: 'Brand new',
+    });
+    render(<PointSelectField label="Point" points={[unsaved]} />);
+    expect(
+      screen.getByText('Brand new (save the plan to choose it)'),
+    ).toBeDisabled();
   });
 });
 

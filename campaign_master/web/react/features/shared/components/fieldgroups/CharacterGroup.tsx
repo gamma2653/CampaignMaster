@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { withFieldGroup } from '../ctx';
-import { Character, ItemID, PREFIXES } from '../../../../schemas';
+import { ItemID, PREFIXES } from '../../../../schemas';
+import type { CharacterFormValues } from '../../../planning/planForm';
 import { ObjectIDGroup } from './ObjectIDGroup';
 import type { CampaignContext } from '../../../ai/types';
 
@@ -15,7 +16,7 @@ export const defaultValues = {
   attributes: [] as { name: string; value: number }[],
   skills: [] as { name: string; value: number }[],
   inventory: [] as ItemID[],
-} as Character;
+} as CharacterFormValues;
 
 // type Props = {
 //     classNames?: {
