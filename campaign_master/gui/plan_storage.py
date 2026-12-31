@@ -11,6 +11,7 @@ from typing import Any, Iterator
 from campaign_master.content import api as content_api
 from campaign_master.content import planning
 from campaign_master.content.database import transaction
+from campaign_master.content.models import ObjectID
 
 _CONTENTS: dict[str, type[planning.Object]] = {
     "storypoints": planning.Point,
@@ -93,6 +94,13 @@ def save_plan(plan: planning.CampaignPlan) -> bool:
     known = {obj.obj_id for obj in plan_objects(stored)} if isinstance(stored, planning.CampaignPlan) else set()
 
     with transaction() as session:
+        for obj in plan_objects(plan):
+            # An object whose ID the database does not know would get another one from each update below, and so
+            # be stored twice. Registered first, it keeps the ID it has here.
+            prefix, numeric = obj.obj_id.prefix, obj.obj_id.numeric
+            if content_api._retrieve_id(prefix, numeric, session=session, proto_user_id=0) is None:
+                session.add(ObjectID(prefix=prefix, numeric=numeric, proto_user_id=0))
+                session.flush()
         if stored is None:
             empty = planning.CampaignPlan(
                 obj_id=plan.obj_id,  # type: ignore[arg-type]

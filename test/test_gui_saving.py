@@ -437,6 +437,17 @@ class TestGhostText:
         )
         assert position == 1
 
+    def test_text_inserted_without_a_key_press_is_kept(self, widget):
+        """As when it is dropped, pasted with the middle button or comes from an input method."""
+        widget.trigger_completion()
+        widget._on_chunk_received("abc def")
+        if isinstance(widget, QtWidgets.QLineEdit):
+            widget.insert("XYZ")
+        else:
+            widget.insertPlainText("XYZ")
+        assert widget._ghost_text == ""
+        assert self._text(widget) == "abcXYZ"
+
     def test_a_provider_error_is_not_offered_as_text(self, widget):
         widget.trigger_completion()
         widget._on_chunk_received("[Error: 401 invalid key]")

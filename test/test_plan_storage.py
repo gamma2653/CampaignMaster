@@ -102,6 +102,20 @@ def test_saving_again_updates_without_duplicates(db_session):
     _assert_linked(stored)
 
 
+def test_ids_the_database_does_not_know_are_kept(db_session):
+    """Each update would otherwise give such an object an ID of its own, and store it again."""
+    plan = _linked_plan()
+    assert save_plan(plan) is True
+    assert save_plan(plan) is False
+
+    for object_type, count in ((planning.Point, 1), (planning.Segment, 1), (planning.Rule, 1), (planning.Location, 2)):
+        assert len(content_api.retrieve_objects(object_type)) == count
+    stored = content_api.retrieve_object(plan.obj_id)
+    assert isinstance(stored, planning.CampaignPlan)
+    assert stored.storypoints[0].obj_id == planning.ID(prefix="P", numeric=21)
+    _assert_linked(stored)
+
+
 def test_importing_an_export_leaves_the_stored_campaign_alone(db_session):
     original, _ = load_plan(dump_plan(_linked_plan()))
     save_plan(original)

@@ -9,3 +9,4 @@ Desktop app: fix saves that failed or changed what was entered.
 - The app asks before it drops unsaved changes.
 - Refine Notes, Auto-populate Entity Notes, and Add for prerequisites, storylines, inventory and neighboring locations work.
 - Agent settings keep the changes to every agent until you save.
+- Text dropped or pasted into a text area while an AI suggestion is shown is no longer removed with the suggestion.

@@ -305,6 +305,8 @@ class AITextEdit(QtWidgets.QTextEdit):
 
         self._ghost_text: str = ""
         self._ghost_start_pos: int = -1
+        self._ghost_length: int = 0  # In document positions, which differ from len() for emoji
+        self._ghost_inserted: str = ""  # The ghost as the document returns it when selected
         self._modifying_ghost: bool = False
 
         # Not through the constructor, which reads its text as HTML: line breaks and anything like a tag are lost
@@ -479,13 +481,22 @@ class AITextEdit(QtWidgets.QTextEdit):
             fmt.setForeground(QtGui.QBrush(color))
             cursor.insertText(ghost_suffix, fmt)
             self._ghost_text = ghost_suffix
+            self._ghost_length = cursor.position() - self._ghost_start_pos
+            cursor.setPosition(self._ghost_start_pos, QtGui.QTextCursor.MoveMode.KeepAnchor)
+            self._ghost_inserted = cursor.selectedText()
             cursor.setPosition(self._ghost_start_pos)
             self.setTextCursor(cursor)
         finally:
             self._modifying_ghost = False
 
     def _clear_ghost(self):
-        """Remove ghost text from the document without affecting real content."""
+        """
+        Remove ghost text from the document without affecting real content.
+
+        Text can arrive without a key press (dropped, pasted with the middle button, from an input method). It
+        lands before the ghost, which then is at the end of the document, or after it. Nothing is removed when
+        the ghost is in neither place.
+        """
         if not self._ghost_text or self._ghost_start_pos < 0:
             self._ghost_text = ""
             self._ghost_start_pos = -1
@@ -493,12 +504,16 @@ class AITextEdit(QtWidgets.QTextEdit):
         self._modifying_ghost = True
         try:
             cursor = QtGui.QTextCursor(self.document())
-            cursor.setPosition(self._ghost_start_pos)
-            cursor.movePosition(
-                QtGui.QTextCursor.MoveOperation.End,
-                QtGui.QTextCursor.MoveMode.KeepAnchor,
-            )
-            cursor.removeSelectedText()
+            cursor.movePosition(QtGui.QTextCursor.MoveOperation.End)
+            last_start = cursor.position() - self._ghost_length
+            for start in (self._ghost_start_pos, last_start):
+                if not 0 <= start <= last_start:
+                    continue
+                cursor.setPosition(start)
+                cursor.setPosition(start + self._ghost_length, QtGui.QTextCursor.MoveMode.KeepAnchor)
+                if cursor.selectedText() == self._ghost_inserted:
+                    cursor.removeSelectedText()
+                    break
         finally:
             self._ghost_text = ""
             self._ghost_start_pos = -1
