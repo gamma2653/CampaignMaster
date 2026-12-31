@@ -126,6 +126,18 @@ It does not ask:
 - after you delete the session you were editing;
 - when the app sends you to the login page.
 
+### Unsaved changes (GUI)
+
+The desktop app asks before **New**, **Load**, **Import** or closing the window drops changes to the open campaign or session: you can save them, discard them or go back.
+
+An object you add or edit in its own dialog (a character, a story point) is stored when you choose **OK** there. Discarding the campaign's changes does not undo that; the campaign itself is only changed when you save it.
+
+### Exporting and importing a campaign (GUI)
+
+**File > Export to JSON...** writes the open campaign to a file, and **File > Import Campaign from JSON...** opens such a file as a new campaign. An import never changes a campaign you already have, and it is stored once you choose **Save to Database**.
+
+Files exported by version 1.3.1 or earlier do not say which object is which. Their contents are imported, but the links between them (a story point's objective, a character's inventory) are left out.
+
 ## Testing
 
 ### Python Tests

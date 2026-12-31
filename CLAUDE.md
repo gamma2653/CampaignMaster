@@ -391,9 +391,15 @@ def public_function(
 
 `content/database.py` supports an engine registry with `"default"` and `"test"` keys. Use `configure_test_database()` to switch the active engine in tests, ensuring test operations don't touch the production database. `test/conftest.py` does this once for the whole run with an autouse, session-scoped `test_engine` fixture (in-memory SQLite, tables created), so no test reaches the real database even without `db_session`; `db_session` gives a test freshly created, empty tables.
 
-### GUI Widget Generation
+### GUI Forms
 
-GUI widgets (`gui/widgets/planning.py`) dynamically generate forms from Pydantic models. Field types and validation rules are introspected from the model definitions.
+The GUI's forms are written by hand, one widget per entity type (`gui/widgets/planning.py`, `gui/widgets/executing.py`): a new model field needs a row in its form, or saving the form resets it.
+
+- **`export_content()`** returns the form as a Pydantic object. A form that can hold something unreadable also has **`form_problem()`**, which returns what to correct or None; `_create_edit_dialog` keeps the dialog open until it is None.
+- **Text areas**: set their text with `setPlainText`. The `QTextEdit(text)` constructor reads it as HTML and drops line breaks.
+- **Selectors** (`IDSelect`): select the stored ID, and pass `allow_none=True` where the field may be empty. A combo box otherwise shows, and saves, its first entry.
+- **Unsaved changes**: the plan and session editors have `has_unsaved_changes()` and `mark_saved()`; `CampaignMasterWindow` asks before it drops an editor.
+- **`gui/plan_storage.py`** (no Qt) saves a plan and reads and writes campaign files. `obj_id` is a private attribute that `model_dump()` leaves out, so use `object_data()` / `dump_plan()` where IDs matter.
 
 ## Build & Packaging
 

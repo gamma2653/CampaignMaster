@@ -2,7 +2,7 @@
 Agent Settings Dialog for configuring AI completion providers.
 """
 
-from typing import cast
+from typing import Any, cast
 
 from PySide6 import QtCore, QtWidgets
 
@@ -10,13 +10,19 @@ from campaign_master.ai import AICompletionService
 from campaign_master.ai.providers import get_available_provider_types, get_provider
 from campaign_master.content import api as content_api
 from campaign_master.content import planning
+from campaign_master.content.database import transaction
 from campaign_master.util import get_basic_logger
 
 logger = get_basic_logger(__name__)
 
 
 class AgentSettingsDialog(QtWidgets.QDialog):
-    """Dialog for configuring AI agents."""
+    """
+    Dialog for configuring AI agents.
+
+    Changes typed into the form are kept on the agents in memory, for as many agents as are visited, and
+    stored together by Save. Add and Remove take effect at once.
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -26,6 +32,8 @@ class AgentSettingsDialog(QtWidgets.QDialog):
         self._proto_user_id = 0  # GUI uses global scope
         self._current_agent: planning.AgentConfig | None = None
         self._agents: list[planning.AgentConfig] = []
+        self._shown: dict[str, Any] = {}  # The form as it was filled, to tell what the user changed
+        self._changed: set[str] = set()  # IDs of the agents to store on Save
 
         self.init_ui()
         self.load_agents()
@@ -130,7 +138,7 @@ class AgentSettingsDialog(QtWidgets.QDialog):
 
         # Max tokens
         self.max_tokens_spin = QtWidgets.QSpinBox()
-        self.max_tokens_spin.setRange(50, 8000)
+        self.max_tokens_spin.setRange(1, 1_000_000)  # The model accepts any number from 1
         self.max_tokens_spin.setValue(500)
         self.max_tokens_spin.setSingleStep(50)
         form_layout.addRow("Max Tokens:", self.max_tokens_spin)
@@ -212,19 +220,92 @@ class AgentSettingsDialog(QtWidgets.QDialog):
 
         self.agent_list.clear()
         for agent in self._agents:
-            item = QtWidgets.QListWidgetItem(agent.name or "(unnamed)")
-            item.setData(QtCore.Qt.ItemDataRole.UserRole, agent)
-            if agent.is_default:
-                item.setText(f"{agent.name or '(unnamed)'} (default)")
-            if not agent.is_enabled:
-                palette = QtWidgets.QApplication.palette()
-                item.setForeground(palette.text())
-            self.agent_list.addItem(item)
+            self._add_item(agent)
+
+    def _add_item(self, agent: planning.AgentConfig):
+        """List an agent."""
+        item = QtWidgets.QListWidgetItem(self._label(agent))
+        item.setData(QtCore.Qt.ItemDataRole.UserRole, str(agent.obj_id))
+        self.agent_list.addItem(item)
+
+    @staticmethod
+    def _label(agent: planning.AgentConfig) -> str:
+        """How an agent is listed."""
+        label = agent.name or "(unnamed)"
+        if agent.is_default:
+            label += " (default)"
+        if not agent.is_enabled:
+            label += " (disabled)"
+        return label
+
+    def _agent_of(self, item: QtWidgets.QListWidgetItem) -> planning.AgentConfig | None:
+        """The agent a list item stands for."""
+        agent_id = item.data(QtCore.Qt.ItemDataRole.UserRole)
+        return next((agent for agent in self._agents if str(agent.obj_id) == agent_id), None)
+
+    def _row_of(self, agent: planning.AgentConfig) -> int:
+        """The list row of an agent, or -1."""
+        for row in range(self.agent_list.count()):
+            if self.agent_list.item(row).data(QtCore.Qt.ItemDataRole.UserRole) == str(agent.obj_id):
+                return row
+        return -1
+
+    def _show_error(self, message: str):
+        """Show an error below the form."""
+        self.status_label.setText(f"Error: {message}")
+        self.status_label.setStyleSheet("color: red;")
+
+    def _form_values(self) -> dict[str, Any]:
+        """What the form holds, by AgentConfig field."""
+        return {
+            "name": self.name_edit.text().strip(),
+            "provider_type": self.provider_combo.currentText(),
+            "model": self.model_combo.currentText().strip(),
+            "api_key": self.api_key_edit.text(),
+            "base_url": self.base_url_edit.text().strip(),
+            "temperature": self.temperature_spin.value(),
+            "max_tokens": self.max_tokens_spin.value(),
+            "system_prompt": self.system_prompt_edit.toPlainText(),
+            "is_enabled": self.enabled_checkbox.isChecked(),
+            "is_default": self.default_checkbox.isChecked(),
+        }
+
+    def _keep_form(self):
+        """
+        Put what the user changed in the form on the agent it shows, to be stored by Save.
+
+        Only changed fields: the form cannot show every stored value exactly (a temperature is rounded).
+        """
+        agent = self._current_agent
+        if agent is None:
+            return
+        values = self._form_values()
+        changed = {field: value for field, value in values.items() if value != self._shown[field]}
+        if not changed:
+            return
+        for field, value in changed.items():
+            setattr(agent, field, value)
+        self._shown = values
+        self._changed.add(str(agent.obj_id))
+
+        # Ensure only one default
+        if changed.get("is_default"):
+            for other in self._agents:
+                if other is not agent and other.is_default:
+                    other.is_default = False
+                    self._changed.add(str(other.obj_id))
+
+        for listed in self._agents:
+            row = self._row_of(listed)
+            if row >= 0:
+                self.agent_list.item(row).setText(self._label(listed))
 
     def on_agent_selected(self):
-        """Handle agent selection change."""
+        """Handle agent selection change, keeping what was typed for the agent shown until now."""
+        self._keep_form()
         items = self.agent_list.selectedItems()
-        if not items:
+        agent = self._agent_of(items[0]) if items else None
+        if agent is None:
             self._current_agent = None
             self.remove_button.setEnabled(False)
             self.set_form_enabled(False)
@@ -234,7 +315,6 @@ class AgentSettingsDialog(QtWidgets.QDialog):
         self.remove_button.setEnabled(True)
         self.set_form_enabled(True)
 
-        agent: planning.AgentConfig = items[0].data(QtCore.Qt.ItemDataRole.UserRole)
         self._current_agent = agent
         self.populate_form(agent)
 
@@ -258,13 +338,16 @@ class AgentSettingsDialog(QtWidgets.QDialog):
         self.default_checkbox.setChecked(agent.is_default)
         self.enabled_checkbox.setChecked(agent.is_enabled)
 
+        self._shown = self._form_values()
         self.status_label.setText("")
 
     def clear_form(self):
         """Clear the configuration form."""
         self.name_edit.clear()
         self.provider_combo.setCurrentIndex(0)
-        self.model_combo.clear()
+        # Listed again, not just cleared: selecting an agent of this same provider next changes no provider
+        self.on_provider_changed(self.provider_combo.currentText())
+        self.model_combo.setCurrentText("")
         self.api_key_edit.clear()
         self.base_url_edit.clear()
         self.temperature_spin.setValue(0.7)
@@ -298,21 +381,26 @@ class AgentSettingsDialog(QtWidgets.QDialog):
 
     def add_agent(self):
         """Add a new agent configuration."""
-        # Create new agent with generated ID
-        agent = content_api.create_object(
-            planning.AgentConfig,
-            proto_user_id=self._proto_user_id,
-        )
-        agent = cast(planning.AgentConfig, agent)
-        agent.name = "New Agent"
-        agent.provider_type = "anthropic"
-        agent.model = "claude-sonnet-4-20250514"
+        try:
+            # Create new agent with generated ID
+            agent = content_api.create_object(
+                planning.AgentConfig,
+                proto_user_id=self._proto_user_id,
+            )
+            agent = cast(planning.AgentConfig, agent)
+            agent.name = "New Agent"
+            agent.provider_type = "anthropic"
+            agent.model = "claude-sonnet-4-20250514"
 
-        # Save to database
-        content_api.update_object(agent, proto_user_id=self._proto_user_id)
+            # Save to database
+            content_api.update_object(agent, proto_user_id=self._proto_user_id)
+        except Exception as e:
+            self._show_error(f"The agent could not be added: {e}")
+            return
 
-        # Reload list and select new item
-        self.load_agents()
+        # List and select it. The list is not reloaded: that would drop changes not saved yet.
+        self._agents.append(agent)
+        self._add_item(agent)
         self.agent_list.setCurrentRow(self.agent_list.count() - 1)
 
     def remove_agent(self):
@@ -328,54 +416,44 @@ class AgentSettingsDialog(QtWidgets.QDialog):
         )
 
         if reply == QtWidgets.QMessageBox.StandardButton.Yes:
-            content_api.delete_object(
-                cast(planning.ID, self._current_agent.obj_id),
-                proto_user_id=self._proto_user_id,
-            )
-            self._current_agent = None
-            self.load_agents()
+            removed = self._current_agent
+            try:
+                content_api.delete_object(
+                    cast(planning.ID, removed.obj_id),
+                    proto_user_id=self._proto_user_id,
+                )
+            except Exception as e:
+                self._show_error(f"The agent could not be removed: {e}")
+                return
+            self._current_agent = None  # Its form is not kept
+            self.agent_list.takeItem(self._row_of(removed))
+            self._agents = [agent for agent in self._agents if agent is not removed]
+            self._changed.discard(str(removed.obj_id))
+            self.on_agent_selected()
 
-    def save_current_agent(self) -> bool:
-        """Save the current agent configuration."""
-        if not self._current_agent:
-            return True
+    def save_changes(self) -> bool:
+        """Store every agent that was changed. Shows the problem and returns False when that is not possible."""
+        self._keep_form()
+        changed = [agent for agent in self._agents if str(agent.obj_id) in self._changed]
 
         # Validate
-        if not self.name_edit.text().strip():
-            self.status_label.setText("Error: Name is required")
-            self.status_label.setStyleSheet("color: red;")
+        for agent in changed:
+            problem = "Name is required" if not agent.name else "Model is required" if not agent.model else ""
+            if problem:
+                self.agent_list.setCurrentRow(self._row_of(agent))
+                self._show_error(problem)
+                return False
+
+        # Save to database, all or none
+        try:
+            with transaction() as session:
+                for agent in changed:
+                    content_api.update_object(agent, session=session, proto_user_id=self._proto_user_id)
+        except Exception as e:
+            self._show_error(f"The agents could not be saved: {e}")
             return False
 
-        if not self.model_combo.currentText().strip():
-            self.status_label.setText("Error: Model is required")
-            self.status_label.setStyleSheet("color: red;")
-            return False
-
-        # Update agent from form
-        self._current_agent.name = self.name_edit.text().strip()
-        self._current_agent.provider_type = self.provider_combo.currentText()
-        self._current_agent.model = self.model_combo.currentText().strip()
-        self._current_agent.api_key = self.api_key_edit.text()
-        self._current_agent.base_url = self.base_url_edit.text().strip()
-        self._current_agent.temperature = self.temperature_spin.value()
-        self._current_agent.max_tokens = self.max_tokens_spin.value()
-        self._current_agent.system_prompt = self.system_prompt_edit.toPlainText()
-        self._current_agent.is_enabled = self.enabled_checkbox.isChecked()
-
-        # Handle default flag - ensure only one default
-        if self.default_checkbox.isChecked():
-            # Unset other defaults
-            for agent in self._agents:
-                if agent.obj_id != self._current_agent.obj_id and agent.is_default:
-                    agent.is_default = False
-                    content_api.update_object(agent, proto_user_id=self._proto_user_id)
-            self._current_agent.is_default = True
-        else:
-            self._current_agent.is_default = False
-
-        # Save to database
-        content_api.update_object(self._current_agent, proto_user_id=self._proto_user_id)
-
+        self._changed.clear()
         return True
 
     def test_connection(self):
@@ -412,7 +490,7 @@ class AgentSettingsDialog(QtWidgets.QDialog):
 
     def save_and_close(self):
         """Save all changes and close the dialog."""
-        if self.save_current_agent():
+        if self.save_changes():
             # Reload the AI service's default agent
             AICompletionService.instance().load_default_agent()
             self.accept()

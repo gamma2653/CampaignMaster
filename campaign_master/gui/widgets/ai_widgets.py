@@ -16,6 +16,19 @@ from campaign_master.util import get_basic_logger
 
 logger = get_basic_logger(__name__)
 
+STREAM_ERROR_MARK = "[Error: "
+"""How the providers report an error in the middle of a stream: as text, which must not be offered to the user."""
+
+
+def _abandon(worker: StreamingCompletionWorker, chunk_slot, finished_slot) -> None:
+    """Cancel a request and stop listening to it: it ends only with its next chunk."""
+    worker.cancel()
+    for signal_name, slot in (("chunk_received", chunk_slot), ("finished", finished_slot)):
+        try:
+            getattr(worker, signal_name).disconnect(slot)
+        except (RuntimeError, TypeError):
+            pass  # The worker has already ended and been deleted
+
 
 class AILineEdit(QtWidgets.QLineEdit):
     """
@@ -72,6 +85,8 @@ class AILineEdit(QtWidgets.QLineEdit):
     def keyPressEvent(self, event: QtGui.QKeyEvent):
         """Handle ghost text acceptance/dismissal and normal key input."""
         if self._ghost_text:
+            # Accepted or dismissed, the rest of the completion is not wanted any more
+            self._cancel_request()
             if event.key() in (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter, QtCore.Qt.Key.Key_Tab):
                 self._accept_ghost()
                 return
@@ -85,23 +100,31 @@ class AILineEdit(QtWidgets.QLineEdit):
     def focusOutEvent(self, event: QtGui.QFocusEvent):
         """Clear ghost text and stop debounce timer when focus is lost."""
         self._clear_ghost()
+        self._cancel_request()
+        super().focusOutEvent(event)
+
+    def _cancel_request(self):
+        """Stop the debounce timer and any request in progress; what it still sends is ignored."""
         self._debounce_timer.stop()
         if self._active_worker is not None:
-            self._active_worker.cancel()
+            _abandon(self._active_worker, self._on_chunk_received, self._on_completion_received)
             self._active_worker = None
-        super().focusOutEvent(event)
+        if self._loading:
+            self._loading = False
+            self.setCursor(QtCore.Qt.CursorShape.IBeamCursor)
+
+    def _cursor_at_end(self) -> bool:
+        """Whether the user is typing at the end, the only place a completion fits."""
+        return self.cursorPosition() == len(self.text()) and not self.hasSelectedText()
 
     def _on_text_changed(self):
         """Restart debounce timer on text change; clear any existing ghost."""
         if self._modifying_ghost or not self.hasFocus():
             return
-        if self._active_worker is not None:
-            self._active_worker.cancel()
-            self._active_worker = None
+        self._cancel_request()
         self._ghost_text = ""
         self._ghost_full_text = ""
         self.update()
-        self._debounce_timer.stop()
         if len(self.text()) >= 3:
             self._debounce_timer.start()
 
@@ -113,7 +136,7 @@ class AILineEdit(QtWidgets.QLineEdit):
         if not service.is_enabled():
             return
 
-        if self._loading:
+        if self._loading or not self._cursor_at_end():
             return
 
         self._loading = True
@@ -147,7 +170,12 @@ class AILineEdit(QtWidgets.QLineEdit):
 
     def _on_chunk_received(self, accumulated_text: str):
         """Update ghost text incrementally at word boundaries."""
-        if not self.hasFocus():
+        if self._active_worker is None or not self.hasFocus():
+            return
+        if STREAM_ERROR_MARK in accumulated_text:
+            logger.warning("Completion error: %s", accumulated_text)
+            self._cancel_request()
+            self._clear_ghost()
             return
         # Reset wait cursor on first arriving chunk
         if self._loading:
@@ -158,6 +186,8 @@ class AILineEdit(QtWidgets.QLineEdit):
     def _on_completion_received(self, response: CompletionResponse | None):
         """Handle completion response from AI service."""
         logger.debug("AI completion response received")
+        if self._active_worker is None:
+            return  # The end of a request that was cancelled
         self._active_worker = None
         # Always reset loading state (may already be reset by first chunk)
         if self._loading:
@@ -177,7 +207,10 @@ class AILineEdit(QtWidgets.QLineEdit):
             self.completionReceived.emit(response.text)
 
     def _show_ghost(self, text: str):
-        """Display ghost text suffix after the current cursor position."""
+        """Display ghost text suffix after the text, unless the user has moved the cursor away from its end."""
+        if not self._cursor_at_end():
+            self._clear_ghost()
+            return
         current = self.text()
         if text.startswith(current):
             ghost_suffix = text[len(current) :]
@@ -185,7 +218,6 @@ class AILineEdit(QtWidgets.QLineEdit):
             ghost_suffix = (" " + text) if current else text
         self._ghost_full_text = text
         self._ghost_text = ghost_suffix
-        self.setCursorPosition(len(self.text()))
         self.update()
 
     def _clear_ghost(self):
@@ -264,7 +296,7 @@ class AITextEdit(QtWidgets.QTextEdit):
             placeholder: Placeholder text shown when field is empty
             parent: Parent widget
         """
-        super().__init__(text, parent)
+        super().__init__(parent)
         self.field_name = field_name
         self.entity_type = entity_type
         self._entity_context_func = entity_context_func
@@ -274,6 +306,9 @@ class AITextEdit(QtWidgets.QTextEdit):
         self._ghost_text: str = ""
         self._ghost_start_pos: int = -1
         self._modifying_ghost: bool = False
+
+        # Not through the constructor, which reads its text as HTML: line breaks and anything like a tag are lost
+        self.setPlainText(text)
 
         self._debounce_timer = QtCore.QTimer(self)
         self._debounce_timer.setSingleShot(True)
@@ -302,6 +337,8 @@ class AITextEdit(QtWidgets.QTextEdit):
     def keyPressEvent(self, event: QtGui.QKeyEvent):
         """Handle ghost text acceptance/dismissal and normal key input."""
         if self._ghost_text:
+            # Accepted or dismissed, the rest of the completion is not wanted any more
+            self._cancel_request()
             if event.key() in (QtCore.Qt.Key.Key_Return, QtCore.Qt.Key.Key_Enter):
                 self._accept_ghost()
                 return
@@ -315,23 +352,31 @@ class AITextEdit(QtWidgets.QTextEdit):
     def focusOutEvent(self, event: QtGui.QFocusEvent):
         """Clear ghost text and stop debounce timer when focus is lost."""
         self._clear_ghost()
+        self._cancel_request()
+        super().focusOutEvent(event)
+
+    def _cancel_request(self):
+        """Stop the debounce timer and any request in progress; what it still sends is ignored."""
         self._debounce_timer.stop()
         if self._active_worker is not None:
-            self._active_worker.cancel()
+            _abandon(self._active_worker, self._on_chunk_received, self._on_completion_received)
             self._active_worker = None
-        self.viewport().setCursor(QtCore.Qt.CursorShape.IBeamCursor)
-        super().focusOutEvent(event)
+        if self._loading:
+            self._loading = False
+            self.viewport().setCursor(QtCore.Qt.CursorShape.IBeamCursor)
+
+    def _cursor_at_end(self) -> bool:
+        """Whether the user is typing at the end, the only place a completion fits. Ask while no ghost is shown."""
+        cursor = self.textCursor()
+        return cursor.atEnd() and not cursor.hasSelection()
 
     def _on_text_changed(self):
         """Restart debounce timer on text change; clear any existing ghost."""
         if self._modifying_ghost or not self.hasFocus():
             return
-        if self._active_worker is not None:
-            self._active_worker.cancel()
-            self._active_worker = None
+        self._cancel_request()
         if self._ghost_text:
             self._clear_ghost()
-        self._debounce_timer.stop()
         if len(super().toPlainText()) >= 3:
             self._debounce_timer.start()
 
@@ -342,7 +387,7 @@ class AITextEdit(QtWidgets.QTextEdit):
         if not service.is_enabled():
             return
 
-        if self._loading:
+        if self._loading or not self._cursor_at_end():
             return
 
         self._loading = True
@@ -376,7 +421,12 @@ class AITextEdit(QtWidgets.QTextEdit):
 
     def _on_chunk_received(self, accumulated_text: str):
         """Update ghost text incrementally at word boundaries."""
-        if not self.hasFocus():
+        if self._active_worker is None or not self.hasFocus():
+            return
+        if STREAM_ERROR_MARK in accumulated_text:
+            logger.warning("Completion error: %s", accumulated_text)
+            self._cancel_request()
+            self._clear_ghost()
             return
         # Reset wait cursor on first arriving chunk
         if self._loading:
@@ -387,6 +437,8 @@ class AITextEdit(QtWidgets.QTextEdit):
     def _on_completion_received(self, response: CompletionResponse | None):
         """Handle completion response from AI service."""
         logger.debug("AI completion response received")
+        if self._active_worker is None:
+            return  # The end of a request that was cancelled
         self._active_worker = None
         # Always reset loading state (may already be reset by first chunk)
         if self._loading:
@@ -407,9 +459,11 @@ class AITextEdit(QtWidgets.QTextEdit):
             self.completionReceived.emit(response.text)
 
     def _show_ghost(self, text: str):
-        """Insert ghost text into the document with a dim foreground color."""
+        """Insert ghost text at the end in a dim color, unless the user has moved the cursor away from there."""
         if self._ghost_text:
             self._clear_ghost()
+        if not self._cursor_at_end():
+            return
         current = super().toPlainText()
         ghost_suffix = text[len(current) :] if text.startswith(current) else (" " + text if current else text)
         if not ghost_suffix:
