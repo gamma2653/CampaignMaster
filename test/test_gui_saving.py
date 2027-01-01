@@ -95,6 +95,20 @@ class TestPlanningForms:
         assert exported.start.numeric == 0
         assert exported.end.numeric == 0
 
+    def test_a_point_created_for_one_end_can_be_chosen_for_the_other(self, qapp, db_session):
+        from campaign_master.gui.widgets.planning import SegmentEdit
+
+        existing = content_api.create_object(planning.Point)
+        widget = SegmentEdit(planning.Segment(obj_id=_id("S", 1), end=existing.obj_id))
+        with patch.object(QtWidgets.QDialog, "exec", lambda dialog: QtWidgets.QDialog.DialogCode.Accepted):
+            widget.start.create_new_object()
+
+        created = widget.start.get_selected_id()
+        assert created is not None
+        assert created != existing.obj_id
+        assert widget.end.get_selected_id() == existing.obj_id
+        assert widget.end.id_select.findData(str(created)) >= 0
+
     def test_add_id_dialog_can_be_accepted(self, qapp, db_session):
         from campaign_master.gui.widgets.planning import IDListEdit
 
@@ -399,9 +413,7 @@ class TestGhostText:
 
     @staticmethod
     def _press(widget, key):
-        widget.keyPressEvent(
-            QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, QtCore.Qt.KeyboardModifier.NoModifier)
-        )
+        widget.keyPressEvent(QtGui.QKeyEvent(QtCore.QEvent.Type.KeyPress, key, QtCore.Qt.KeyboardModifier.NoModifier))
 
     def test_accepting_ends_the_request(self, widget):
         widget.trigger_completion()
@@ -448,6 +460,16 @@ class TestGhostText:
         assert widget._ghost_text == ""
         assert self._text(widget) == "abcXYZ"
 
+    def test_a_suggestion_the_document_returns_differently_is_not_counted_as_text(self, widget):
+        """Qt returns a no-break space as a space, and a Windows line break as a plain one."""
+        widget.trigger_completion()
+        widget._on_chunk_received("abc\u00a0def\r\nghi")
+        assert widget._ghost_text != ""
+        assert self._text(widget) == "abc"
+
+        self._press(widget, QtCore.Qt.Key.Key_Escape)
+        assert self._text(widget) == "abc"
+
     def test_a_provider_error_is_not_offered_as_text(self, widget):
         widget.trigger_completion()
         widget._on_chunk_received("[Error: 401 invalid key]")
@@ -489,6 +511,17 @@ class TestAgentSettings:
         assert dialog.save_changes()
         stored = self._stored()[0]
         assert (stored.name, stored.max_tokens, stored.temperature) == ("First", 20000, 0.725)
+
+    def test_a_missing_provider_is_shown_empty_and_can_be_chosen(self, qapp, db_session):
+        dialog = self._dialog({"name": "One"}, {"name": "Two", "provider_type": ""})
+        dialog.agent_list.setCurrentRow(0)
+        dialog.agent_list.setCurrentRow(1)
+        assert dialog.provider_combo.currentText() == ""
+
+        dialog.provider_combo.setCurrentText("anthropic")
+        dialog.model_combo.setCurrentText("m")
+        assert dialog.save_changes()
+        assert [a.provider_type for a in self._stored()] == ["anthropic", "anthropic"]
 
     def test_an_invalid_agent_is_shown_and_nothing_saved(self, qapp, db_session):
         dialog = self._dialog({"name": "One"}, {"name": "Two"})

@@ -480,7 +480,8 @@ class AITextEdit(QtWidgets.QTextEdit):
             color.setAlphaF(0.40)
             fmt.setForeground(QtGui.QBrush(color))
             cursor.insertText(ghost_suffix, fmt)
-            self._ghost_text = ghost_suffix
+            # As toPlainText() will return it: a no-break space comes back as a space, "\r\n" as "\n"
+            self._ghost_text = super().toPlainText()[len(current) :]
             self._ghost_length = cursor.position() - self._ghost_start_pos
             cursor.setPosition(self._ghost_start_pos, QtGui.QTextCursor.MoveMode.KeepAnchor)
             self._ghost_inserted = cursor.selectedText()

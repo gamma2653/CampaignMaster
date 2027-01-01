@@ -107,7 +107,6 @@ class AgentSettingsDialog(QtWidgets.QDialog):
         self.api_key_edit = QtWidgets.QLineEdit()
         self.api_key_edit.setEchoMode(QtWidgets.QLineEdit.EchoMode.Password)
         self.api_key_edit.setPlaceholderText("sk-... or $ENV_VAR_NAME")
-        form_layout.addRow("API Key:", self.api_key_edit)
 
         # Show/hide API key button
         show_key_button = QtWidgets.QPushButton("Show")
@@ -121,7 +120,7 @@ class AgentSettingsDialog(QtWidgets.QDialog):
         api_key_row = QtWidgets.QHBoxLayout()
         api_key_row.addWidget(self.api_key_edit)
         api_key_row.addWidget(show_key_button)
-        form_layout.addRow("", api_key_row)
+        form_layout.addRow("API Key:", api_key_row)
 
         # Base URL
         self.base_url_edit = QtWidgets.QLineEdit()
@@ -322,10 +321,9 @@ class AgentSettingsDialog(QtWidgets.QDialog):
         """Populate form with agent data."""
         self.name_edit.setText(agent.name)
 
-        # Set provider and update model list
-        idx = self.provider_combo.findText(agent.provider_type)
-        if idx >= 0:
-            self.provider_combo.setCurrentIndex(idx)
+        # Set provider and update model list. One that is not listed (-1) is shown empty, not as the provider
+        # shown before: that would look stored, and Save would not store it.
+        self.provider_combo.setCurrentIndex(self.provider_combo.findText(agent.provider_type))
 
         # Set model after provider (so list is populated)
         self.model_combo.setCurrentText(agent.model)

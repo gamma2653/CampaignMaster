@@ -339,6 +339,12 @@ class IDSelect(QtWidgets.QComboBox):
         for obj_id in content_api.retrieve_ids(prefix=self.model_type._default_prefix):
             self.addItem(str(obj_id), str(obj_id))
 
+    def refresh(self):
+        """List the IDs again, after one was added, and keep the selection."""
+        selected_id = self.get_selected_object()
+        self.populate()
+        self.set_selected_id(selected_id)
+
     def get_selected_object(self) -> Optional[planning.ID]:
         """The selected ID, or None when no object is selected."""
         id_str = self.currentData()
@@ -1082,7 +1088,9 @@ class SegmentEdit(QtWidgets.QWidget, ThemedWidget):
         self.setLayout(main_layout)
 
     def _on_point_created(self, point: planning.Point):
-        """Propagate a newly created point to the parent campaign's storypoints list."""
+        """Offer a newly created point for both ends, and add it to the parent campaign's storypoints list."""
+        for selector in (self.start, self.end):
+            selector.id_select.refresh()
         plan_edit = _find_plan_edit(self)
         if plan_edit is not None:
             plan_edit.storypoints.add_existing_object(point)
