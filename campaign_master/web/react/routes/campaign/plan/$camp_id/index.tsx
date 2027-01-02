@@ -6,6 +6,14 @@ import type { CampaignPlan } from '../../../../schemas';
 import { useAppForm } from '../../../../features/shared/components/ctx';
 import { CampaignPlanGroup } from '../../../../features/shared/components/fieldgroups/CampaignPlanGroup';
 import { useUnsavedChanges } from '../../../../features/shared/unsavedChanges';
+import {
+  PLAN_COLLECTIONS,
+  adoptSavedIds,
+  formToPlan,
+  planFormProblem,
+  planToForm,
+} from '../../../../features/planning/planForm';
+import type { PlanFormValues } from '../../../../features/planning/planForm';
 
 // Default values to ensure all arrays are initialized
 const defaultCampaignValues: CampaignPlan = {
@@ -48,7 +56,9 @@ function CampaignPlanEditForm() {
     );
   }
 
-  if (error) {
+  // Only when there is no plan to show: a failed refetch (one follows every
+  // save) keeps the loaded plan, and must not take the form and its edits away.
+  if (error && !campaign) {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="text-red-400">
@@ -81,24 +91,46 @@ function CampaignPlanEditForm() {
 
   // Keyed by the plan: opening another plan on this route (back and forward)
   // starts a new form, never one still holding the last plan's values.
-  return <CampaignEditFormInner key={camp_id} campaign={mergedCampaign} />;
+  return (
+    <CampaignEditFormInner
+      key={camp_id}
+      campaign={planToForm(mergedCampaign)}
+    />
+  );
 }
 
-function CampaignEditFormInner({ campaign }: { campaign: CampaignPlan }) {
+function CampaignEditFormInner({ campaign }: { campaign: PlanFormValues }) {
   const updateMutation = useUpdateCampaignPlan();
 
   const campaignPlanOpts = formOptions({
     defaultValues: campaign,
-    onSubmit: async ({ value }) => {
-      updateMutation.mutate(value, {
-        onSuccess: () => {
-          markSaved(value);
-          alert('Campaign saved successfully!');
-        },
-        onError: (err) => {
-          alert(`Failed to save campaign: ${err.message}`);
-        },
-      });
+    // Awaited, so that the form counts as submitting (and its button stays
+    // disabled) until the save ends: a second save sent meanwhile would
+    // create the plan's new members twice.
+    onSubmit: async ({ value, formApi }) => {
+      const problem = planFormProblem(value);
+      if (problem) {
+        alert(`Campaign not saved. ${problem}`);
+        return;
+      }
+      let saved: CampaignPlan;
+      try {
+        saved = await updateMutation.mutateAsync(formToPlan(value));
+      } catch (err) {
+        alert(`Failed to save campaign: ${(err as Error).message}`);
+        return;
+      }
+      // New members were given their IDs by this save. Only the IDs are taken
+      // over: what was typed while it was in flight stays.
+      const held = formApi.state.values;
+      const adopted = adoptSavedIds(held, value, saved);
+      for (const key of PLAN_COLLECTIONS) {
+        if (adopted[key] !== held[key]) {
+          formApi.setFieldValue(key, adopted[key]);
+        }
+      }
+      markSaved(adoptSavedIds(value, value, saved));
+      alert('Campaign saved successfully!');
     },
   });
 

@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { withFieldGroup } from '../ctx';
-import { Objective, PREFIXES } from '../../../../schemas';
+import { PREFIXES } from '../../../../schemas';
+import type { ObjectiveFormValues } from '../../../planning/planForm';
 import type { CampaignContext } from '../../../ai/types';
 
 export const defaultValues = {
@@ -11,7 +12,7 @@ export const defaultValues = {
   description: '',
   components: [],
   prerequisites: [],
-} as Objective;
+} as ObjectiveFormValues;
 
 // type Props = {
 //     classNames?: {
@@ -100,6 +101,9 @@ export const ObjectiveGroup = withFieldGroup({
             {(field) => (
               <div>
                 <h3>Prerequisites</h3>
+                <p className="text-sm text-gray-500">
+                  The IDs of other objectives, such as O-1.
+                </p>
                 {group.state.values.prerequisites.map((_, index) => (
                   <div
                     key={index}

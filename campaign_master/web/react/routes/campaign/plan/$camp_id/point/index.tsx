@@ -1,5 +1,6 @@
 import { createFileRoute, Link } from '@tanstack/react-router';
-import { usePoint } from '../../../../../query';
+import { useDeletePoint, usePoint } from '../../../../../query';
+import type { PointID } from '../../../../../schemas';
 
 export const Route = createFileRoute('/campaign/plan/$camp_id/point/')({
   component: PointListComponent,
@@ -8,23 +9,15 @@ export const Route = createFileRoute('/campaign/plan/$camp_id/point/')({
 function PointListComponent() {
   const { camp_id } = Route.useParams();
   const { data: points, isLoading, error } = usePoint();
+  const deleteMutation = useDeletePoint();
 
-  const handleDelete = async (numeric: number) => {
+  const handleDelete = (id: PointID) => {
     if (!confirm('Are you sure you want to delete this point?')) return;
 
-    try {
-      const response = await fetch(`/api/campaign/p/${numeric}`, {
-        method: 'DELETE',
-      });
-      if (response.ok) {
-        // Refresh the page or invalidate query
-        window.location.reload();
-      } else {
-        alert('Failed to delete point');
-      }
-    } catch {
-      alert('Error deleting point');
-    }
+    // The list is fetched again once the point is deleted.
+    deleteMutation.mutate(id, {
+      onError: (err) => alert(`Failed to delete point: ${err.message}`),
+    });
   };
 
   if (isLoading) return <div className="p-4">Loading points...</div>;
@@ -77,7 +70,8 @@ function PointListComponent() {
                   <p className="mt-2 text-gray-700">{point.description}</p>
                 </div>
                 <button
-                  onClick={() => handleDelete(point.obj_id.numeric)}
+                  onClick={() => handleDelete(point.obj_id)}
+                  disabled={deleteMutation.isPending}
                   className="ml-4 bg-red-500 hover:bg-red-700 text-white font-bold py-1 px-3 rounded"
                 >
                   Delete

@@ -91,7 +91,8 @@ function ProfilePage() {
     setProfileMsg(null);
     const profile = { username, email, fullName };
     updateProfile.mutate(
-      { username, email, full_name: fullName || null },
+      // An emptied name is sent as '': the server reads null as "unchanged".
+      { username, email, full_name: fullName },
       {
         onSuccess: () => {
           markSaved({ profile, passwords: NO_PASSWORDS });

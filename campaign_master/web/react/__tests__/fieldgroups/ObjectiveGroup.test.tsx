@@ -184,8 +184,8 @@ describe('ObjectiveGroup', () => {
   describe('rendering', () => {
     it('should render ID display field', () => {
       render(<ObjectiveGroup />);
-      expect(screen.getByTestId('id-display')).toBeInTheDocument();
-      expect(screen.getByText(/O-1/)).toBeInTheDocument();
+      // By its element: the hint under Prerequisites mentions O-1 as well.
+      expect(screen.getByTestId('id-display')).toHaveTextContent(/^ID: O-1$/);
     });
 
     it('should render objective description field', () => {

@@ -1,6 +1,7 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { withFieldGroup } from '../ctx';
-import { Character, ItemID, PREFIXES } from '../../../../schemas';
+import { ItemID, PREFIXES } from '../../../../schemas';
+import type { CharacterFormValues } from '../../../planning/planForm';
 import { ObjectIDGroup } from './ObjectIDGroup';
 import type { CampaignContext } from '../../../ai/types';
 
@@ -15,7 +16,7 @@ export const defaultValues = {
   attributes: [] as { name: string; value: number }[],
   skills: [] as { name: string; value: number }[],
   inventory: [] as ItemID[],
-} as Character;
+} as CharacterFormValues;
 
 // type Props = {
 //     classNames?: {
@@ -59,6 +60,10 @@ export const CharacterGroup = withFieldGroup({
       () => group.state.values.obj_id,
       [group.state.values.obj_id],
     );
+
+    // Refs, not DOM ids: a plan shows one of these inputs per character.
+    const newAttributeName = useRef<HTMLInputElement>(null);
+    const newSkillName = useRef<HTMLInputElement>(null);
 
     return (
       <div className="flex flex-col relative">
@@ -116,22 +121,20 @@ export const CharacterGroup = withFieldGroup({
                 </div>
               ))}
               <input
+                ref={newAttributeName}
                 type="text"
                 placeholder="New Attribute Name"
-                id="new-attribute-name"
               />
               <button
                 type="button"
                 className="add-button"
                 onClick={() => {
-                  const new_attr_name_field = document.getElementById(
-                    'new-attribute-name',
-                  ) as HTMLInputElement;
+                  const input = newAttributeName.current;
                   field.pushValue({
-                    name: new_attr_name_field?.value || 'Unnamed Attribute',
+                    name: input?.value || 'Unnamed Attribute',
                     value: 0,
                   });
-                  new_attr_name_field.value = '';
+                  if (input) input.value = '';
                 }}
               >
                 Add Attribute
@@ -155,22 +158,20 @@ export const CharacterGroup = withFieldGroup({
                 </div>
               ))}
               <input
+                ref={newSkillName}
                 type="text"
                 placeholder="New Skill Name"
-                id="new-skill-name"
               />
               <button
                 type="button"
                 className="add-button"
                 onClick={() => {
-                  const new_skill_name_field = document.getElementById(
-                    'new-skill-name',
-                  ) as HTMLInputElement;
+                  const input = newSkillName.current;
                   field.pushValue({
-                    name: new_skill_name_field?.value || 'Unnamed Skill',
+                    name: input?.value || 'Unnamed Skill',
                     value: 0,
                   });
-                  new_skill_name_field.value = '';
+                  if (input) input.value = '';
                 }}
               >
                 Add Skill

@@ -123,6 +123,7 @@ function AgentSettingsPage() {
           refetch();
           setSelectedAgentId((newAgent as AgentConfig).obj_id.numeric);
         },
+        onError: (err) => alert(`Failed to add agent: ${err.message}`),
       },
     );
   };
@@ -139,6 +140,7 @@ function AgentSettingsPage() {
             refetch();
             setSelectedAgentId(null);
           },
+          onError: (err) => alert(`Failed to delete agent: ${err.message}`),
         },
       );
     }
@@ -159,8 +161,9 @@ function AgentSettingsPage() {
         api_key: formData.api_key || '',
         base_url: formData.base_url || '',
         model: formData.model || '',
-        max_tokens: formData.max_tokens || 500,
-        temperature: formData.temperature || 0.7,
+        // ??, not ||: a temperature of 0 is a choice, not a missing value.
+        max_tokens: formData.max_tokens ?? 500,
+        temperature: formData.temperature ?? 0.7,
         is_default: formData.is_default || false,
         is_enabled: formData.is_enabled ?? true,
         system_prompt: formData.system_prompt || '',
@@ -176,6 +179,7 @@ function AgentSettingsPage() {
           }
           refetch();
         },
+        onError: (err) => alert(`Failed to save agent: ${err.message}`),
       },
     );
   };
@@ -395,14 +399,14 @@ function AgentSettingsPage() {
                 {/* Temperature */}
                 <Field>
                   <Label className="block text-sm font-medium mb-1">
-                    Temperature: {formData.temperature?.toFixed(1) || '0.7'}
+                    Temperature: {(formData.temperature ?? 0.7).toFixed(1)}
                   </Label>
                   <Input
                     type="range"
                     min="0"
                     max="2"
                     step="0.1"
-                    value={formData.temperature || 0.7}
+                    value={formData.temperature ?? 0.7}
                     onChange={(e) =>
                       updateField('temperature', parseFloat(e.target.value))
                     }
@@ -417,14 +421,14 @@ function AgentSettingsPage() {
                 {/* Max Tokens */}
                 <Field>
                   <Label className="block text-sm font-medium mb-1">
-                    Max Tokens: {formData.max_tokens || 500}
+                    Max Tokens: {formData.max_tokens ?? 500}
                   </Label>
                   <Input
                     type="range"
                     min="50"
                     max="8000"
                     step="50"
-                    value={formData.max_tokens || 500}
+                    value={formData.max_tokens ?? 500}
                     onChange={(e) =>
                       updateField('max_tokens', parseInt(e.target.value))
                     }

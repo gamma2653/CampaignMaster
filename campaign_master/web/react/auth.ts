@@ -15,6 +15,34 @@ export function clearAuthToken(): void {
   localStorage.removeItem(AUTH_TOKEN_KEY);
 }
 
+/**
+ * The server's reason for a failed request, or the fallback. FastAPI's
+ * "detail" is a text, or for a refused request body a list with the place and
+ * the message of each problem.
+ */
+export async function errorDetail(
+  response: Response,
+  fallback: string,
+): Promise<string> {
+  let body: unknown = null;
+  try {
+    body = await response.json();
+  } catch {
+    // No JSON body: the fallback is all there is to say.
+  }
+  if (!body || typeof body !== 'object' || !('detail' in body)) return fallback;
+  const { detail } = body as { detail: unknown };
+  if (typeof detail === 'string') return detail || fallback;
+  if (!Array.isArray(detail)) return fallback;
+  const problems = (detail as Array<{ loc?: unknown[]; msg?: string }>)
+    .filter((problem) => problem?.msg)
+    .map(({ loc, msg }) => {
+      const place = (loc ?? []).filter((part) => part !== 'body').join('.');
+      return place ? `${place}: ${msg}` : msg;
+    });
+  return problems.join('; ') || fallback;
+}
+
 export function useAuthenticatedImage(
   url: string | null | undefined,
 ): string | null {
@@ -86,7 +114,8 @@ export function useLogin() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
-      if (!response.ok) throw new Error('Login failed');
+      if (!response.ok)
+        throw new Error(await errorDetail(response, 'Login failed'));
       return await response.json();
     },
     onSuccess: (data) => {
@@ -110,7 +139,8 @@ export function useRegister() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(data),
       });
-      if (!response.ok) throw new Error('Registration failed');
+      if (!response.ok)
+        throw new Error(await errorDetail(response, 'Registration failed'));
       return await response.json();
     },
     onSuccess: (data) => {
@@ -171,10 +201,10 @@ export function useUpdateProfile() {
         },
         body: JSON.stringify(data),
       });
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.detail || 'Failed to update profile');
-      }
+      if (!response.ok)
+        throw new Error(
+          await errorDetail(response, 'Failed to update profile'),
+        );
       return await response.json();
     },
     onSuccess: () => {
@@ -198,10 +228,10 @@ export function useChangePassword() {
         },
         body: JSON.stringify(data),
       });
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.detail || 'Failed to change password');
-      }
+      if (!response.ok)
+        throw new Error(
+          await errorDetail(response, 'Failed to change password'),
+        );
       return await response.json();
     },
   });
@@ -221,10 +251,10 @@ export function useUploadProfilePicture() {
         headers: { Authorization: `Bearer ${token}` },
         body: formData,
       });
-      if (!response.ok) {
-        const err = await response.json().catch(() => ({}));
-        throw new Error(err.detail || 'Failed to upload picture');
-      }
+      if (!response.ok)
+        throw new Error(
+          await errorDetail(response, 'Failed to upload picture'),
+        );
       return await response.json();
     },
     onSuccess: () => {

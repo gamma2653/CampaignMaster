@@ -215,6 +215,7 @@ File-based routing in `web/react/routes/`:
 - **`confirmDiscardUnsavedChanges()`**: for code outside a form (the navbar's New Campaign and Sign out, switching agents) to ask before it drops a form's changes.
 - **`ignoreBlocker: true`**: navigate with it where leaving is forced (the login redirect) or the user has already agreed.
 - **Refetches never replace edits**: a form filled from a query (the session page, agent settings) is refilled when the query returns again, after its own save or a change elsewhere, only while it still holds what it was last filled with or saved (`sameValues`). Edits typed while a save was in flight stay, and still count as unsaved. A save that ends after the form was filled again (another record opened) marks nothing saved.
+- **A failed refetch never replaces a form**: the query then has an `error` and still its `data`, so a page with a form shows the load error only when there is no data (`error && !campaign`)
 - **One form per record**: a page that builds a TanStack form from one record (the plan, a story point) creates it only once the record has loaded and keys it by the record's ID. Opening another record on the same route (back and forward) then starts a fresh form instead of keeping the last record's values.
 - **Route tests** mock the router, so they mock this module too, keeping the real `sameValues` (`importOriginal`) where the route uses it.
 
@@ -225,6 +226,15 @@ File-based routing in `web/react/routes/`:
 - `generateShallowQueries<ID, Ret>(prefixes)` → `[useData, useDataByID]` tuple
 - `generateCreateMutation`, `generateUpdateMutation`, `generateDeleteMutation` — typed mutation hooks
 - All 11 entity types have pre-generated hooks exported from this file
+- A write to a plan, or to anything a plan holds, refreshes the queries of all of them (`refreshAfterWrite`): those on screen are fetched again, and cached copies no page is showing are dropped, so that no form starts from an old one
+
+### Saving
+
+- **Always write through the mutation hooks**, never a bare `fetch`: they send the Bearer token every `/api` route requires, and their error message is the server's reason (`errorDetail` in `auth.ts`)
+- **Every `mutate` shows its error**, in an `onError` or on the page. In a TanStack form's `onSubmit`, await `mutateAsync`: the submit button stays disabled until the save ends, so nothing is created twice
+- **Default with `??`, not `||`**, where 0 or an empty text is a value the user can choose
+- **The plan's form has its own shape** (`features/planning/planForm.ts`): attributes, skills and properties are lists of name and value, prerequisites are text. `planToForm` and `formToPlan` convert, and `planFormProblem` names what could not be saved as entered
+- **New members of a plan take their saved IDs** from the response (`adoptSavedIds`). The server creates a record for every placeholder ID (numeric 0) it is sent, so one left in the form would be created again by the next save
 
 ### Frontend Build & Test
 

@@ -9,7 +9,7 @@ export const defaultValues = {
   name: '',
   description: '',
   start: { prefix: PREFIXES.POINT, numeric: 0 },
-  end: { prefix: PREFIXES.POINT, numeric: 1 },
+  end: { prefix: PREFIXES.POINT, numeric: 0 },
 } as Segment;
 
 type Props = {

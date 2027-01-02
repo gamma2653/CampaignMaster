@@ -123,6 +123,16 @@ describe('Profile page: unsaved changes', () => {
 
   const saveButton = () => screen.getByRole('button', { name: 'Save Changes' });
 
+  it('sends an emptied full name as empty, which null would leave unchanged', () => {
+    render(<ProfilePage />);
+    fireEvent.change(screen.getByDisplayValue('Game Master'), {
+      target: { value: '' },
+    });
+    fireEvent.submit(saveButton().closest('form')!);
+
+    expect(mockUpdateProfile.mock.calls[0][0].full_name).toBe('');
+  });
+
   it('disables Save once the save succeeds with nothing typed since', () => {
     render(<ProfilePage />);
     fireEvent.change(screen.getByDisplayValue('gm'), {

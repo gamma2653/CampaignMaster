@@ -51,6 +51,15 @@ export function CampaignPlansList() {
         </div>
       )}
 
+      {deleteMutation.error && (
+        <div
+          role="alert"
+          className="fixed bottom-4 right-4 bg-red-900 text-white px-4 py-2 rounded-lg shadow-lg"
+        >
+          Failed to delete campaign: {deleteMutation.error.message}
+        </div>
+      )}
+
       {deleteMutation.isPending && (
         <div className="fixed bottom-4 right-4 bg-gray-800 text-white px-4 py-2 rounded-lg shadow-lg">
           Deleting campaign...

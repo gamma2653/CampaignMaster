@@ -1137,6 +1137,25 @@ describe('ExecuteDetail Route', () => {
       expect(screen.getByDisplayValue('Renamed again')).toBeInTheDocument();
     });
 
+    it('keeps the form and its edits when the session cannot be fetched again', () => {
+      const ex = createMockExecution();
+      setupDefaultMocks(ex);
+
+      const { rerender } = render(<RealExecuteDetail />);
+      fireEvent.change(screen.getByDisplayValue('Test Session'), {
+        target: { value: 'Renamed' },
+      });
+      // As after a failed refetch: an error, with the session loaded before.
+      mockUseCampaignExecutionByID.mockReturnValue({
+        data: ex,
+        isLoading: false,
+        error: new Error('Fetch failed: 500'),
+      });
+      rerender(<RealExecuteDetail />);
+
+      expect(screen.getByDisplayValue('Renamed')).toBeInTheDocument();
+    });
+
     it('takes the session as fetched after a save when nothing was typed since', () => {
       setupDefaultMocks(createMockExecution());
 

@@ -1,4 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import type { QueryClient } from '@tanstack/react-query';
 import type {
   CampaignPlan,
   CampaignID,
@@ -48,7 +49,7 @@ import type {
   CampaignExecutionUpdate,
 } from './schemas';
 import { PREFIXES, getUrlSegment } from './schemas';
-import { getAuthToken } from './auth';
+import { errorDetail, getAuthToken } from './auth';
 
 const BASE_API_URL = '/api/campaign/';
 
@@ -61,22 +62,31 @@ function authHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers;
 }
 
-// The server's reason for a failed request (FastAPI's "detail"), or the fallback.
-async function errorDetail(
-  response: Response,
-  fallback: string,
-): Promise<string> {
-  let body: unknown = null;
-  try {
-    body = await response.json();
-  } catch {
-    // No JSON body: the fallback is all there is to say.
+// A plan is returned with everything it holds, and saved with it.
+const PLAN_PREFIXES: string[] = [
+  PREFIXES.CAMPAIGN_PLAN,
+  PREFIXES.RULE,
+  PREFIXES.OBJECTIVE,
+  PREFIXES.POINT,
+  PREFIXES.SEGMENT,
+  PREFIXES.ARC,
+  PREFIXES.ITEM,
+  PREFIXES.CHARACTER,
+  PREFIXES.LOCATION,
+];
+
+// Fetch again what a write to this type changed. A write to a plan or to
+// something in one changes both: a plan's form filled from an old copy would
+// save the old text over a story point edited on its own page.
+// Copies no page is showing are dropped, not just marked as old: the next page
+// to open would fill its form from one, and keep it if typed in before the
+// new copy arrives.
+function refreshAfterWrite(queryClient: QueryClient, prefix: string) {
+  const changed = PLAN_PREFIXES.includes(prefix) ? PLAN_PREFIXES : [prefix];
+  for (const each of changed) {
+    queryClient.removeQueries({ queryKey: [[each]], type: 'inactive' });
+    queryClient.invalidateQueries({ queryKey: [[each]] });
   }
-  if (body && typeof body === 'object' && 'detail' in body) {
-    const { detail } = body as { detail: unknown };
-    if (typeof detail === 'string') return detail;
-  }
-  return fallback;
 }
 
 const generateShallowQueries = <IDType extends AnyID, RetType extends Object>(
@@ -208,7 +218,7 @@ const generateCreateMutation = <CreateType, RetType extends Object>(
         return await response.json();
       },
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: [[prefix]] });
+        refreshAfterWrite(queryClient, prefix);
       },
     });
   };
@@ -238,7 +248,7 @@ const generateUpdateMutation = <
         return await response.json();
       },
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: [[prefix]] });
+        refreshAfterWrite(queryClient, prefix);
       },
     });
   };
@@ -261,7 +271,7 @@ const generateDeleteMutation = (prefix: string) => {
         return await response.json();
       },
       onSuccess: () => {
-        queryClient.invalidateQueries({ queryKey: [[prefix]] });
+        refreshAfterWrite(queryClient, prefix);
       },
     });
   };

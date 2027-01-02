@@ -10,7 +10,10 @@ const mockUpdateMutate = vi.fn();
 
 vi.mock('../../query', () => ({
   useCampaignPlanByID: (id: unknown) => mockUseCampaignPlanByID(id),
-  useUpdateCampaignPlan: () => ({ mutate: mockUpdateMutate, isPending: false }),
+  useUpdateCampaignPlan: () => ({
+    mutateAsync: mockUpdateMutate,
+    isPending: false,
+  }),
 }));
 
 const mockUseParams = vi.fn();
@@ -37,14 +40,22 @@ vi.mock('@tanstack/react-form', () => ({
   useStore: () => mockFormValues,
 }));
 
-let submit: ((data: { value: CampaignPlan }) => unknown) | undefined;
+interface Submission {
+  value: CampaignPlan;
+  formApi: { state: { values: CampaignPlan }; setFieldValue: () => void };
+}
+
+let submit: ((data: Submission) => Promise<unknown>) | undefined;
+// Submits what the form holds, as TanStack Form calls onSubmit.
+const save = (value: CampaignPlan) =>
+  submit!({ value, formApi: { state: { values: value }, setFieldValue: vi.fn() } });
 // The values the mounted form started from.
 let formInitialValues: CampaignPlan | undefined;
 
 vi.mock('../../features/shared/components/ctx', () => ({
   useAppForm: (opts: {
     defaultValues: CampaignPlan;
-    onSubmit: (data: { value: CampaignPlan }) => unknown;
+    onSubmit: (data: Submission) => Promise<unknown>;
   }) => {
     submit = opts.onSubmit;
     // Like a real form: its values start from the defaults of its first render.
@@ -114,16 +125,22 @@ describe('Campaign plan page: unsaved changes', () => {
     expect(mockUseUnsavedChanges).toHaveBeenLastCalledWith(edited, stored);
   });
 
-  it('marks the plan saved once the save succeeds', () => {
+  it('marks the plan saved once the save succeeds', async () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    let succeed: (saved: CampaignPlan) => void = () => {};
+    mockUpdateMutate.mockReturnValue(
+      new Promise<CampaignPlan>((resolve) => {
+        succeed = resolve;
+      }),
+    );
     render(<CampaignPlanPage />);
 
-    submit!({ value: edited });
-    const [sent, callbacks] = mockUpdateMutate.mock.calls[0];
-    expect(sent).toEqual(edited);
+    const saving = save(edited);
+    expect(mockUpdateMutate.mock.calls[0][0]).toEqual(edited);
     expect(mockMarkSaved).not.toHaveBeenCalled();
 
-    callbacks.onSuccess();
+    succeed(edited);
+    await saving;
     expect(mockMarkSaved).toHaveBeenCalledWith(edited);
     alertSpy.mockRestore();
   });
@@ -147,14 +164,16 @@ describe('Campaign plan page: unsaved changes', () => {
     expect(formInitialValues).toEqual(other);
   });
 
-  it('keeps the changes unsaved when the save fails', () => {
+  it('keeps the changes unsaved when the save fails', async () => {
     const alertSpy = vi.spyOn(window, 'alert').mockImplementation(() => {});
+    mockUpdateMutate.mockRejectedValue(new Error('Update failed'));
     render(<CampaignPlanPage />);
 
-    submit!({ value: edited });
-    const callbacks = mockUpdateMutate.mock.calls[0][1];
-    callbacks.onError(new Error('Update failed'));
+    await save(edited);
 
+    expect(alertSpy).toHaveBeenCalledWith(
+      'Failed to save campaign: Update failed',
+    );
     expect(mockMarkSaved).not.toHaveBeenCalled();
     alertSpy.mockRestore();
   });

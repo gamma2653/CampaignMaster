@@ -121,6 +121,12 @@ export function PointSelectField({
   id?: string;
 }) {
   const field = useFieldContext<{ prefix: string; numeric: number }>();
+  // 0 is "no point". The select must always have an option for its value:
+  // without one the browser shows the first point, which is not what is saved.
+  const selected = field.state.value.numeric;
+  const listed =
+    selected === 0 ||
+    points?.some((point) => point.obj_id.numeric === selected);
   return (
     <>
       <label htmlFor={id}>{label}:</label>
@@ -134,14 +140,27 @@ export function PointSelectField({
           });
         }}
       >
-        {points?.map((point) => (
-          <option
-            key={`${point.obj_id.prefix}-${point.obj_id.numeric}`}
-            value={String(point.obj_id.numeric)}
-          >
-            {point.obj_id.prefix}-{point.obj_id.numeric} ({point.name})
+        <option value="0">None</option>
+        {!listed && (
+          <option value={String(selected)}>
+            {PREFIXES.POINT}-{selected} (not in this plan)
           </option>
-        ))}
+        )}
+        {points?.map((point, index) =>
+          point.obj_id.numeric === 0 ? (
+            // Not saved yet: it has no ID to refer to it by.
+            <option key={`new-${index}`} value={`new-${index}`} disabled>
+              {point.name || 'New point'} (save the plan to choose it)
+            </option>
+          ) : (
+            <option
+              key={`${point.obj_id.prefix}-${point.obj_id.numeric}`}
+              value={String(point.obj_id.numeric)}
+            >
+              {point.obj_id.prefix}-{point.obj_id.numeric} ({point.name})
+            </option>
+          ),
+        )}
       </select>
     </>
   );
