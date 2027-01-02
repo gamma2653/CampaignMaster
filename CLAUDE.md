@@ -399,6 +399,7 @@ The GUI's forms are written by hand, one widget per entity type (`gui/widgets/pl
 - **Text areas**: set their text with `setPlainText`. The `QTextEdit(text)` constructor reads it as HTML and drops line breaks.
 - **Selectors** (`IDSelect`): select the stored ID, and pass `allow_none=True` where the field may be empty. A combo box otherwise shows, and saves, its first entry.
 - **Unsaved changes**: the plan and session editors have `has_unsaved_changes()` and `mark_saved()`; `CampaignMasterWindow` asks before it drops an editor.
+- **Tests** that build widgets take the `qapp` fixture. `test/conftest.py` then collects garbage after each of them, so that forms are destroyed on the main thread and not on a web test's worker thread.
 - **`gui/plan_storage.py`** (no Qt) saves a plan and reads and writes campaign files. `obj_id` is a private attribute that `model_dump()` leaves out, so use `object_data()` / `dump_plan()` where IDs matter.
 
 ## Build & Packaging
