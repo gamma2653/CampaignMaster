@@ -166,6 +166,13 @@ class TestCompletedStorypointsDialog:
         assert dialog.empty_label.text() == NO_STORYPOINTS_TEXT
 
 
+class _StubEditor(QtWidgets.QWidget):
+    """Stands in for the plan and session editors: an empty form with nothing to save."""
+
+    def has_unsaved_changes(self) -> bool:
+        return False
+
+
 class TestCompletedStorypointsAction:
     @patch("campaign_master.gui.main_window.content_api")
     def test_disabled_until_a_plan_is_open(self, mock_api, qapp):
@@ -175,8 +182,8 @@ class TestCompletedStorypointsAction:
         window = CampaignMasterWindow()
         assert not window.completed_storypoints_action.isEnabled()
 
-    @patch("campaign_master.gui.main_window.CampaignExecutionEdit", QtWidgets.QWidget)
-    @patch("campaign_master.gui.main_window.CampaignPlanEdit", QtWidgets.QWidget)
+    @patch("campaign_master.gui.main_window.CampaignExecutionEdit", _StubEditor)
+    @patch("campaign_master.gui.main_window.CampaignPlanEdit", _StubEditor)
     @patch("campaign_master.gui.main_window.content_api")
     def test_enabled_for_a_plan_and_disabled_for_a_session(self, mock_api, qapp):
         mock_api.retrieve_objects.return_value = []

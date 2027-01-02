@@ -98,6 +98,7 @@ gui_hiddenimports = common_hiddenimports + [
     # Campaign master GUI modules
     "campaign_master.gui",
     "campaign_master.gui.main_window",
+    "campaign_master.gui.plan_storage",
     "campaign_master.gui.themes",
     "campaign_master.gui.themes.colors",
     "campaign_master.gui.themes.dark_theme",

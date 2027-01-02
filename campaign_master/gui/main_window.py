@@ -14,8 +14,12 @@ from campaign_master.ai import AICompletionService
 from campaign_master.content import api as content_api
 from campaign_master.content import executing, planning
 from campaign_master.gui.dialogs import AgentSettingsDialog, CompletedStorypointsDialog
+from campaign_master.gui.plan_storage import dump_plan, load_plan, save_plan
 from campaign_master.gui.widgets.executing import CampaignExecutionEdit
 from campaign_master.gui.widgets.planning import CampaignPlanEdit
+from campaign_master.util import get_basic_logger
+
+logger = get_basic_logger(__name__)
 
 
 class CampaignMasterWindow(QtWidgets.QMainWindow):
@@ -235,45 +239,89 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
         self.central_widget.addWidget(welcome)
         self.welcome_screen = welcome
 
-    def new_campaign(self):
-        """Create new campaign plan."""
-        editor = CampaignPlanEdit()
+    def _show_editor(self, editor: QtWidgets.QWidget, is_plan: bool):
+        """Show an editor in place of the open one, which is thrown away: ask _may_discard_changes first."""
+        previous = self.current_editor
         self.central_widget.addWidget(editor)
         self.central_widget.setCurrentWidget(editor)
         self.current_editor = editor
+        if previous is not None:
+            self.central_widget.removeWidget(previous)
+            previous.deleteLater()
 
-        # Enable save/export actions
         self.save_action.setEnabled(True)
-        self.export_action.setEnabled(True)
-        self.completed_storypoints_action.setEnabled(True)
+        # Only plans can be exported (and imported again) and have story points
+        self.export_action.setEnabled(is_plan)
+        self.completed_storypoints_action.setEnabled(is_plan)
+
+    def _may_discard_changes(self) -> bool:
+        """Whether the open editor may be closed: it has no unsaved changes, or the user saved or gave them up."""
+        if self.current_editor is None or not self.current_editor.has_unsaved_changes():
+            return True
+        reply = QtWidgets.QMessageBox.question(
+            self,
+            "Unsaved Changes",
+            "What is open has changes that are not saved. Save them first?",
+            QtWidgets.QMessageBox.StandardButton.Save
+            | QtWidgets.QMessageBox.StandardButton.Discard
+            | QtWidgets.QMessageBox.StandardButton.Cancel,
+            QtWidgets.QMessageBox.StandardButton.Save,
+        )
+        if reply == QtWidgets.QMessageBox.StandardButton.Save:
+            return self.save_campaign()
+        return reply == QtWidgets.QMessageBox.StandardButton.Discard
+
+    def closeEvent(self, event: QtGui.QCloseEvent):
+        """Ask about unsaved changes before the window closes."""
+        if self._may_discard_changes():
+            event.accept()
+        else:
+            event.ignore()
+
+    def new_campaign(self):
+        """Create new campaign plan."""
+        if self._may_discard_changes():
+            self._show_editor(CampaignPlanEdit(), is_plan=True)
 
     def import_campaign(self):
-        """Import campaign from JSON file."""
+        """Import campaign from JSON file, as a new campaign that is not saved yet."""
+        if not self._may_discard_changes():
+            return
         file_path, _ = QtWidgets.QFileDialog.getOpenFileName(
             self, "Import Campaign", "", "JSON Files (*.json);;All Files (*)"
         )
-        if file_path:
-            try:
-                with open(file_path, "r") as f:
-                    campaign = planning.CampaignPlan.model_validate_json(f.read())
-                editor = CampaignPlanEdit(campaign)
-                self.central_widget.addWidget(editor)
-                self.central_widget.setCurrentWidget(editor)
-                self.current_editor = editor
+        if not file_path:
+            return
 
-                # Enable save/export actions
-                self.save_action.setEnabled(True)
-                self.export_action.setEnabled(True)
-                self.completed_storypoints_action.setEnabled(True)
-            except Exception as e:
-                QtWidgets.QMessageBox.critical(
-                    self,
-                    "Error Importing Campaign",
-                    f"Failed to import campaign:\n{str(e)}",
-                )
+        try:
+            # Exports are UTF-8; an editor may have added a byte order mark
+            with open(file_path, "r", encoding="utf-8-sig") as f:
+                campaign, dropped_links = load_plan(f.read())
+            editor = CampaignPlanEdit(campaign)
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Error Importing Campaign",
+                f"Failed to import campaign:\n{str(e)}",
+            )
+            return
+
+        editor.mark_unsaved()
+        self._show_editor(editor, is_plan=True)
+        if dropped_links:
+            QtWidgets.QMessageBox.information(
+                self,
+                "Links Left Out",
+                f"Links left out: {dropped_links}.\n\n"
+                "They lead to objects this file does not identify. Files exported by version 1.3.1 or earlier "
+                "hold no IDs, so the links between their objects have to be set again.",
+            )
 
     def load_campaign(self):
         """Load campaign from database."""
+        # Asked before the list is read, so that it holds what is saved now
+        if not self._may_discard_changes():
+            return
         try:
             # Retrieve all campaigns from database
             campaigns = content_api.retrieve_objects(planning.CampaignPlan, proto_user_id=0)
@@ -379,15 +427,7 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                 current_item = list_widget.currentItem()
                 if current_item:
                     campaign = current_item.data(QtCore.Qt.ItemDataRole.UserRole)
-                    editor = CampaignPlanEdit(campaign)
-                    self.central_widget.addWidget(editor)
-                    self.central_widget.setCurrentWidget(editor)
-                    self.current_editor = editor
-
-                    # Enable save/export actions
-                    self.save_action.setEnabled(True)
-                    self.export_action.setEnabled(True)
-                    self.completed_storypoints_action.setEnabled(True)
+                    self._show_editor(CampaignPlanEdit(campaign), is_plan=True)
 
         except Exception as e:
             QtWidgets.QMessageBox.critical(
@@ -396,42 +436,35 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                 f"Failed to load campaigns from database:\n{str(e)}",
             )
 
-    def save_campaign(self):
-        """Save current campaign to database."""
-        if not hasattr(self, "current_editor") or self.current_editor is None:
+    def save_campaign(self) -> bool:
+        """Save current campaign (or session) to database. Returns whether it was saved."""
+        if self.current_editor is None:
             QtWidgets.QMessageBox.warning(self, "No Campaign", "No campaign is currently open.")
-            return
+            return False
 
         # Route to execution save if current editor is an execution
         if isinstance(self.current_editor, CampaignExecutionEdit):
-            self.save_execution()
-            return
+            return self.save_execution()
 
         try:
-            # Export campaign data from editor
-            campaign = self.current_editor.export_content()
-
-            # Save to database (proto_user_id=0 for GUI mode)
-            if self.current_editor.campaign_plan is not None:
-                content_api.update_object(campaign, proto_user_id=0)
-                message = "Campaign saved to database successfully."
-            else:
-                content_api._create_object(campaign, proto_user_id=0)
-                message = "Campaign created in database successfully."
-                self.current_editor.campaign_plan = campaign
-
-            QtWidgets.QMessageBox.information(self, "Save Successful", message)
-
+            created = save_plan(self.current_editor.export_content())
+            self.current_editor.mark_saved()
         except Exception as e:
             QtWidgets.QMessageBox.critical(
                 self,
                 "Error Saving Campaign",
                 f"Failed to save campaign to database:\n{str(e)}",
             )
+            return False
+
+        QtWidgets.QMessageBox.information(
+            self, "Save Successful", f"Campaign {'created in' if created else 'saved to'} database successfully."
+        )
+        return True
 
     def export_campaign(self):
         """Export current campaign to JSON file."""
-        if not hasattr(self, "current_editor") or self.current_editor is None:
+        if not isinstance(self.current_editor, CampaignPlanEdit):
             QtWidgets.QMessageBox.warning(self, "No Campaign", "No campaign is currently open.")
             return
 
@@ -439,16 +472,20 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
 
         if file_path:
             try:
-                # Ensure .json extension
-                if not file_path.endswith(".json"):
+                # Ensure .json extension. The file dialog asked only about the name as it was typed.
+                if not file_path.lower().endswith(".json"):
                     file_path += ".json"
+                    if Path(file_path).exists():
+                        reply = QtWidgets.QMessageBox.question(
+                            self, "Replace File", f"This file already exists. Replace it?\n{file_path}"
+                        )
+                        if reply != QtWidgets.QMessageBox.StandardButton.Yes:
+                            return
 
-                # Export campaign data from editor
-                campaign = self.current_editor.export_content()
-
-                # Write to JSON file
+                # Complete before the file is opened, so an error leaves an existing file as it is
+                text = dump_plan(self.current_editor.export_content())
                 with open(file_path, "w", encoding="utf-8") as f:
-                    f.write(campaign.model_dump_json(indent=2))
+                    f.write(text)
 
                 QtWidgets.QMessageBox.information(self, "Export Successful", f"Campaign exported to:\n{file_path}")
 
@@ -487,15 +524,13 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
 
     def new_execution(self):
         """Create a new campaign execution."""
-        editor = CampaignExecutionEdit()
-        self.central_widget.addWidget(editor)
-        self.central_widget.setCurrentWidget(editor)
-        self.current_editor = editor
-        self.save_action.setEnabled(True)
-        self.completed_storypoints_action.setEnabled(False)
+        if self._may_discard_changes():
+            self._show_editor(CampaignExecutionEdit(), is_plan=False)
 
     def load_execution(self):
         """Load a campaign execution from database."""
+        if not self._may_discard_changes():
+            return
         try:
             executions = content_api.retrieve_objects(executing.CampaignExecution, proto_user_id=0)
             executions = cast(list[executing.CampaignExecution], executions)
@@ -542,12 +577,7 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                 current_item = list_widget.currentItem()
                 if current_item:
                     ex = current_item.data(QtCore.Qt.ItemDataRole.UserRole)
-                    editor = CampaignExecutionEdit(ex)
-                    self.central_widget.addWidget(editor)
-                    self.central_widget.setCurrentWidget(editor)
-                    self.current_editor = editor
-                    self.save_action.setEnabled(True)
-                    self.completed_storypoints_action.setEnabled(False)
+                    self._show_editor(CampaignExecutionEdit(ex), is_plan=False)
 
         except Exception as e:
             QtWidgets.QMessageBox.critical(
@@ -556,30 +586,31 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                 f"Failed to load executions from database:\n{str(e)}",
             )
 
-    def save_execution(self):
-        """Save the current execution to database."""
+    def save_execution(self) -> bool:
+        """Save the current execution to database. Returns whether it was saved."""
         if not isinstance(self.current_editor, CampaignExecutionEdit):
-            return
+            return False
 
         try:
             execution = self.current_editor.export_content()
 
-            if self.current_editor.execution is not None:
+            if content_api.retrieve_object(execution.obj_id, proto_user_id=0) is not None:
                 content_api.update_object(execution, proto_user_id=0)
                 message = "Execution saved to database successfully."
             else:
-                content_api._create_object(execution, proto_user_id=0)
+                content_api.save_object(execution, proto_user_id=0)
                 message = "Execution created in database successfully."
-                self.current_editor.execution = execution
-
-            QtWidgets.QMessageBox.information(self, "Save Successful", message)
-
+            self.current_editor.mark_saved()
         except Exception as e:
             QtWidgets.QMessageBox.critical(
                 self,
                 "Error Saving Execution",
                 f"Failed to save execution to database:\n{str(e)}",
             )
+            return False
+
+        QtWidgets.QMessageBox.information(self, "Save Successful", message)
+        return True
 
     def show_about(self):
         """Show about dialog."""
@@ -594,9 +625,15 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
 
     def show_agent_settings(self):
         """Open the agent configuration dialog."""
-        dialog = AgentSettingsDialog(self)
-        if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            self.update_default_agent_menu()
+        try:
+            dialog = AgentSettingsDialog(self)
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(self, "Error Loading Agents", f"Failed to load the agents:\n{str(e)}")
+            return
+        dialog.exec()
+        # Add and Remove take effect at once, so the agents may have changed even after Cancel
+        AICompletionService.instance().load_default_agent()
+        self.update_default_agent_menu()
 
     def toggle_ai_completions(self, enabled: bool):
         """Enable or disable AI completions."""
@@ -607,10 +644,13 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
         self.default_agent_menu.clear()
 
         try:
-            agents = content_api.retrieve_objects(planning.AgentConfig, proto_user_id=0)
+            agents = cast(
+                list[planning.AgentConfig], content_api.retrieve_objects(planning.AgentConfig, proto_user_id=0)
+            )
 
-            if not agents:
-                no_agents_action = QtGui.QAction("(No agents configured)", self)
+            if not any(agent.is_enabled for agent in agents):
+                text = "(No agent is enabled)" if agents else "(No agents configured)"
+                no_agents_action = QtGui.QAction(text, self)
                 no_agents_action.setEnabled(False)
                 self.default_agent_menu.addAction(no_agents_action)
                 return
@@ -619,7 +659,6 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
             action_group.setExclusive(True)
 
             for agent in agents:
-                agent = cast(planning.AgentConfig, agent)
                 if agent.is_enabled:
                     action = QtGui.QAction(agent.name or "(unnamed)", self)
                     action.setCheckable(True)
@@ -631,21 +670,34 @@ class CampaignMasterWindow(QtWidgets.QMainWindow):
                     action_group.addAction(action)
                     self.default_agent_menu.addAction(action)
 
-        except Exception:
-            pass  # Silently fail if database not ready
+        except Exception as e:
+            logger.warning("Could not list the agents: %s", e)
+            error_action = QtGui.QAction("(Agents could not be read)", self)
+            error_action.setEnabled(False)
+            self.default_agent_menu.addAction(error_action)
 
     def set_default_agent(self, agent_id: str):
         """Set a specific agent as the default."""
         service = AICompletionService.instance()
-        if service.set_default_agent_by_id(agent_id):
-            # Update is_default flags in database
-            try:
-                agents = content_api.retrieve_objects(planning.AgentConfig, proto_user_id=0)
-                for agent in agents:
-                    agent = cast(planning.AgentConfig, agent)
-                    should_be_default = str(agent.obj_id) == agent_id
-                    if agent.is_default != should_be_default:
-                        agent.is_default = should_be_default
-                        content_api.update_object(agent, proto_user_id=0)
-            except Exception:
-                pass
+        if not service.set_default_agent_by_id(agent_id):
+            QtWidgets.QMessageBox.warning(
+                self, "Default Agent", "This agent could not be used. It may have been removed or disabled."
+            )
+            self.update_default_agent_menu()
+            return
+
+        # Update is_default flags in database
+        try:
+            agents = content_api.retrieve_objects(planning.AgentConfig, proto_user_id=0)
+            for agent in agents:
+                agent = cast(planning.AgentConfig, agent)
+                should_be_default = str(agent.obj_id) == agent_id
+                if agent.is_default != should_be_default:
+                    agent.is_default = should_be_default
+                    content_api.update_object(agent, proto_user_id=0)
+        except Exception as e:
+            QtWidgets.QMessageBox.critical(
+                self,
+                "Default Agent",
+                f"The agent is used until you close the app, but could not be stored as the default:\n{str(e)}",
+            )

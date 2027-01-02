@@ -10,6 +10,7 @@ from typing import Any, Optional, cast
 from PySide6 import QtCore, QtWidgets
 
 from ...ai import AICompletionService
+from ...ai.protocol import CompletionRequest
 from ...ai.refinement import build_entity_extraction_prompt, build_refinement_prompt
 from ...content import api as content_api
 from ...content import executing, planning
@@ -128,7 +129,9 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
         self.execution = execution
         self.entry_widgets: list[ExecutionEntryEdit] = []
         self._entity_names: dict[str, str] = {}
+        self._saved_state: dict[str, Any] = {}
         self.init_ui()
+        self.mark_saved()
 
     def init_ui(self):
         main_layout = QtWidgets.QVBoxLayout()
@@ -155,11 +158,8 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
         # Campaign plan selector
         self.plan_select = QtWidgets.QComboBox()
         self._populate_plans()
-        if self.execution and self.execution.campaign_plan_id.numeric > 0:
-            plan_str = str(self.execution.campaign_plan_id)
-            index = self.plan_select.findData(plan_str)
-            if index >= 0:
-                self.plan_select.setCurrentIndex(index)
+        if self.execution:
+            self._select_plan(self.execution.campaign_plan_id)
         self.plan_select.currentIndexChanged.connect(self._refresh_entity_names)
         meta_layout.addRow("Campaign Plan:", self.plan_select)
 
@@ -238,13 +238,13 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
         self.entries_container.setLayout(self.entries_container_layout)
         self.entries_scroll.setWidget(self.entries_container)
 
-        # Load existing entries, named from the linked plan
+        # Load existing entries, named from the linked plan. They are inserted before the stretch.
+        self.entries_container_layout.addStretch()
         self._entity_names = self._load_entity_names()
         if self.execution:
             for entry in self.execution.entries:
                 self._add_entry_widget(entry)
 
-        self.entries_container_layout.addStretch()
         entries_layout.addWidget(self.entries_scroll)
 
         entries_group.setLayout(entries_layout)
@@ -272,6 +272,17 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
                 self.plan_select.addItem(label, str(plan.obj_id))
         except Exception:
             pass
+
+    def _select_plan(self, plan_id: planning.ID):
+        """Select the linked plan. One that is not listed gets an entry of its own, so saving keeps the link."""
+        if plan_id.numeric == 0:
+            self.plan_select.setCurrentIndex(0)
+            return
+        index = self.plan_select.findData(str(plan_id))
+        if index < 0:
+            self.plan_select.addItem(f"{plan_id} (not found)", str(plan_id))
+            index = self.plan_select.count() - 1
+        self.plan_select.setCurrentIndex(index)
 
     def _add_entry_widget(self, entry: executing.ExecutionEntry):
         """Add an entry editing widget."""
@@ -354,38 +365,77 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Error", f"Failed to populate entries: {e}")
 
+    def _ai_service(self) -> Optional[AICompletionService]:
+        """The AI service when it has an agent to use; otherwise None, after telling the user."""
+        service = AICompletionService.instance()
+        if service.is_enabled() and (service.get_default_agent() or service.load_default_agent()):
+            return service
+        QtWidgets.QMessageBox.warning(self, "AI Not Available", "Configure and enable an AI agent first.")
+        return None
+
+    def _notes_for_ai(self) -> str:
+        """The raw session notes; "" when there are none, after telling the user."""
+        raw_notes = self.raw_session_notes.toPlainText()
+        if raw_notes.strip():
+            return raw_notes
+        QtWidgets.QMessageBox.information(self, "No Notes", "Type some raw session notes first.")
+        return ""
+
+    def _ask_ai(self, service: AICompletionService, request: CompletionRequest, field: str) -> str:
+        """
+        The AI's answer to a request built by ai.refinement. Raises RuntimeError with the reason when it fails.
+
+        The providers build their prompt from the context's "entity" alone, so the instructions and the notes
+        are passed as that entity's current value.
+        """
+        prompt = f"{request.system_prompt}\n\n{request.prompt}"
+        QtWidgets.QApplication.setOverrideCursor(QtCore.Qt.CursorShape.WaitCursor)
+        try:
+            response = service.complete(
+                prompt,
+                context={"entity": {"obj_id": self.obj_id.text(), "field": field, "current_value": prompt}},
+                max_tokens=request.max_tokens,
+                temperature=request.temperature,
+            )
+        finally:
+            QtWidgets.QApplication.restoreOverrideCursor()
+        if response is None:
+            raise RuntimeError("No AI agent is available.")
+        if response.finish_reason == "error":
+            raise RuntimeError(response.error_message or "Unknown error")
+        return response.text
+
     def _refine_session_notes(self):
         """Refine session notes using AI."""
-        service = AICompletionService.instance()
-        if not service.is_enabled() or not service.get_current_provider():
-            QtWidgets.QMessageBox.warning(self, "AI Not Available", "Configure and enable an AI agent first.")
+        service = self._ai_service()
+        if service is None:
             return
-
-        raw_notes = self.raw_session_notes.toPlainText()
-        if not raw_notes.strip():
+        raw_notes = self._notes_for_ai()
+        if not raw_notes:
             return
 
         mode = executing.RefinementMode(self.refinement_mode.currentData())
-        request = build_refinement_prompt(raw_notes, mode)
-
         try:
-            response = service.complete(request)
-            if response and response.text:
-                self.refined_session_notes.setPlainText(response.text)
+            text = self._ask_ai(service, build_refinement_prompt(raw_notes, mode), "refined_session_notes")
+            if not text.strip():
+                raise RuntimeError("The AI returned no text.")
+            self.refined_session_notes.setPlainText(text)
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Refinement Error", f"AI refinement failed: {e}")
 
     def _auto_extract_entity_notes(self):
         """Use AI to extract entity-specific notes from session notes."""
-        service = AICompletionService.instance()
-        if not service.is_enabled() or not service.get_current_provider():
-            QtWidgets.QMessageBox.warning(self, "AI Not Available", "Configure and enable an AI agent first.")
+        service = self._ai_service()
+        if service is None:
+            return
+        raw_notes = self._notes_for_ai()
+        if not raw_notes:
+            return
+        if not self.entry_widgets:
+            QtWidgets.QMessageBox.information(self, "No Entities", "Populate the entries from a plan first.")
             return
 
-        raw_notes = self.raw_session_notes.toPlainText()
-        if not raw_notes.strip():
-            return
-
+        failures: list[str] = []
         for widget in self.entry_widgets:
             entry = widget.export_entry()
             entity_name = widget.extraction_name()
@@ -395,11 +445,28 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
                 entity_type=entry.entity_type,
             )
             try:
-                response = service.complete(request)
-                if response and response.text:
-                    widget.refined_notes.setPlainText(response.text)
-            except Exception:
-                pass  # Continue with other entries
+                text = self._ask_ai(service, request, "refined_notes")
+                # No text means the notes say nothing about this entity
+                if text.strip():
+                    widget.refined_notes.setPlainText(text)
+            except Exception as e:
+                failures.append(f"{entity_name}: {e}")  # Continue with other entries
+
+        if failures:
+            QtWidgets.QMessageBox.warning(
+                self,
+                "Extraction Error",
+                f"No notes could be extracted for {len(failures)} of {len(self.entry_widgets)} entities. "
+                f"The first error:\n\n{failures[0]}",
+            )
+
+    def has_unsaved_changes(self) -> bool:
+        """Whether the form differs from what it held when it was opened or last saved."""
+        return self.export_content().model_dump(mode="json") != self._saved_state
+
+    def mark_saved(self):
+        """Take what the form holds now as saved."""
+        self._saved_state = self.export_content().model_dump(mode="json")
 
     def export_content(self) -> executing.CampaignExecution:
         """Export the form data as a CampaignExecution object."""
@@ -433,10 +500,7 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
         if mode_index >= 0:
             self.refinement_mode.setCurrentIndex(mode_index)
 
-        plan_str = str(execution.campaign_plan_id)
-        plan_index = self.plan_select.findData(plan_str)
-        if plan_index >= 0:
-            self.plan_select.setCurrentIndex(plan_index)
+        self._select_plan(execution.campaign_plan_id)
 
         self._entity_names = self._load_entity_names()
 
@@ -447,6 +511,7 @@ class CampaignExecutionEdit(QtWidgets.QWidget, ThemedWidget):
 
         for entry in execution.entries:
             self._add_entry_widget(entry)
+        self.mark_saved()
 
     def _save_to_database(self):
         """Save the execution to database."""

@@ -1,5 +1,6 @@
 """Pytest configuration and fixtures for CampaignMaster tests."""
 
+import gc
 from typing import Iterator
 
 import fastapi
@@ -27,6 +28,38 @@ def test_engine() -> Iterator[Engine]:
     Base.metadata.create_all(engine)
     yield engine
     database.reset_to_default_database()
+
+
+def _destroy_widgets() -> None:
+    """
+    Has Qt destroy every widget that is left, each with its children.
+
+    Only widgets without a parent are deleted here: the top-level ones include popups that belong to a combo box
+    or a menu bar, which destroys them itself.
+    """
+    from PySide6 import QtCore, QtWidgets
+
+    for widget in QtWidgets.QApplication.topLevelWidgets():
+        if widget.parent() is None:
+            widget.deleteLater()
+    # No event loop runs in the tests, so deferred deletions have to be asked for
+    QtCore.QCoreApplication.sendPostedEvents(None, QtCore.QEvent.Type.DeferredDelete.value)
+
+
+@pytest.fixture(autouse=True)
+def collect_qt_objects(request: pytest.FixtureRequest) -> Iterator[None]:
+    """
+    Destroys the Qt widgets a GUI test leaves behind, here on the main thread.
+
+    A form and its AI fields refer to each other, so only the garbage collector frees them. It runs on whichever
+    thread triggers it. In a later web test that can be the TestClient's worker thread, and destroying a widget
+    outside the GUI thread can crash the process. So Qt destroys the widgets first, in its own order, and the
+    collector is left with Python objects that no longer own a widget.
+    """
+    yield
+    if "qapp" in request.fixturenames:
+        _destroy_widgets()
+        gc.collect()
 
 
 @pytest.fixture(scope="function")

@@ -5,6 +5,7 @@ from PySide6 import QtCore, QtGui, QtWidgets
 
 from ...content import api as content_api
 from ...content import planning
+from ..plan_storage import object_data
 from ..themes import ThemedWidget
 from .ai_widgets import AILineEdit, AITextEdit
 
@@ -98,6 +99,72 @@ def _create_edit_dialog(
 
     dialog.setLayout(dialog_layout)
     return dialog
+
+
+def _store_object(parent: QtWidgets.QWidget, obj: planning.Object, is_new: bool) -> None:
+    """
+    Store an object at once after its dialog was accepted, and say so if that fails.
+
+    The caller keeps the object in its form either way: saving the campaign stores its contents too. An edited
+    object that is not in the database belongs to an imported campaign, which is first stored when it is saved.
+    """
+    try:
+        if is_new:
+            content_api._create_object(obj, proto_user_id=0)
+        elif content_api.retrieve_object(obj.obj_id, proto_user_id=0) is not None:
+            content_api.update_object(obj, proto_user_id=0)
+    except Exception as e:
+        QtWidgets.QMessageBox.warning(
+            parent,
+            "Not Stored Yet",
+            f"{obj.obj_id} could not be stored:\n{e}\n\nIt is kept in the form. Save the campaign to try again.",
+        )
+
+
+def _ask_for_id(parent: QtWidgets.QWidget, model_type: type[planning.Object]) -> Optional[planning.ID]:
+    """Let the user choose one of the existing objects of a type. None when cancelled, or when there are none."""
+    id_select = IDSelect(model_type)
+    if id_select.count() == 0:
+        QtWidgets.QMessageBox.information(
+            parent, "Nothing to Choose", f"There is no {model_type.__name__} yet. Add one to the campaign first."
+        )
+        return None
+
+    dialog = QtWidgets.QDialog(parent)
+    dialog.setWindowTitle(f"Select {model_type.__name__}")
+    layout = QtWidgets.QVBoxLayout()
+    layout.addWidget(id_select)
+    button_box = QtWidgets.QDialogButtonBox(
+        QtWidgets.QDialogButtonBox.StandardButton.Ok | QtWidgets.QDialogButtonBox.StandardButton.Cancel
+    )
+    button_box.accepted.connect(dialog.accept)
+    button_box.rejected.connect(dialog.reject)
+    layout.addWidget(button_box)
+    dialog.setLayout(layout)
+
+    if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
+        return id_select.get_selected_object()
+    return None
+
+
+def _find_plan_edit(widget: QtWidgets.QWidget) -> "Optional[CampaignPlanEdit]":
+    """The campaign form a widget, or the dialog it is in, was opened from."""
+    parent = widget.parent()
+    while parent is not None:
+        if isinstance(parent, CampaignPlanEdit):
+            return parent
+        parent = parent.parent()
+    return None
+
+
+def _make_read_only(form: QtWidgets.QWidget) -> None:
+    """Keep the user from typing into a form that is only shown."""
+    for line_edit in form.findChildren(QtWidgets.QLineEdit):
+        line_edit.setReadOnly(True)
+    for text_edit in form.findChildren(QtWidgets.QTextEdit):
+        text_edit.setReadOnly(True)
+    for combo in form.findChildren(QtWidgets.QComboBox):
+        combo.setEnabled(False)
 
 
 class CollapsibleSection(QtWidgets.QWidget):
@@ -248,30 +315,52 @@ class IDDisplay(QtWidgets.QLineEdit):
         return planning.ID.from_str(self.text())
 
 
+NO_ID_TEXT = "-- None --"
+
+
 class IDSelect(QtWidgets.QComboBox):
     """
     A QComboBox specialized for selecting ID types.
+
+    With allow_none, the first entry stands for no object. Use it where the field may be empty: a combo box
+    always shows one of its entries, so without it an empty field would be saved as the first object.
     """
 
-    def __init__(self, model_type: type[planning.Object], parent=None):
+    def __init__(self, model_type: type[planning.Object], parent=None, allow_none: bool = False):
         super().__init__(parent)
         self.model_type = model_type
+        self.allow_none = allow_none
         self.populate()
 
     def populate(self):
         self.clear()
-        all_ids = content_api.retrieve_ids(prefix=self.model_type._default_prefix)
-        self.addItems([str(obj_id) for obj_id in all_ids])
+        if self.allow_none:
+            self.addItem(NO_ID_TEXT, "")
+        for obj_id in content_api.retrieve_ids(prefix=self.model_type._default_prefix):
+            self.addItem(str(obj_id), str(obj_id))
 
-    def get_selected_object(self) -> planning.ID:
-        return planning.ID.from_str(self.currentText())
+    def refresh(self):
+        """List the IDs again, after one was added, and keep the selection."""
+        selected_id = self.get_selected_object()
+        self.populate()
+        self.set_selected_id(selected_id)
 
-    def set_selected_id(self, obj_id: planning.ID):
-        """Set the selected ID in the combo box."""
-        id_str = str(obj_id)
-        index = self.findText(id_str)
-        if index >= 0:
-            self.setCurrentIndex(index)
+    def get_selected_object(self) -> Optional[planning.ID]:
+        """The selected ID, or None when no object is selected."""
+        id_str = self.currentData()
+        return planning.ID.from_str(id_str) if id_str else None
+
+    def set_selected_id(self, obj_id: Optional[planning.ID]):
+        """Select an ID; None or a number of 0 mean no object. An ID that is not listed is added, so it is kept."""
+        if obj_id is None or obj_id.numeric == 0:
+            if self.allow_none:
+                self.setCurrentIndex(0)
+            return
+        index = self.findData(str(obj_id))
+        if index < 0:
+            self.addItem(str(obj_id), str(obj_id))
+            index = self.count() - 1
+        self.setCurrentIndex(index)
 
 
 class IDSelectWithCreate(QtWidgets.QWidget):
@@ -298,9 +387,8 @@ class IDSelectWithCreate(QtWidgets.QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
 
         # Dropdown for selecting existing IDs
-        self.id_select = IDSelect(self.model_type)
-        if self.selected_id:
-            self.id_select.set_selected_id(self.selected_id)
+        self.id_select = IDSelect(self.model_type, allow_none=True)
+        self.id_select.set_selected_id(self.selected_id)
 
         # Create New button
         self.create_button = QtWidgets.QPushButton("Create New")
@@ -347,7 +435,7 @@ class IDSelectWithCreate(QtWidgets.QWidget):
         if dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
             # Export the form data and create in database
             form_data = edit_widget.export_content()
-            content_api._create_object(form_data, proto_user_id=0)
+            _store_object(self, form_data, is_new=True)
 
             # Refresh the dropdown and select the new ID
             self.id_select.populate()
@@ -360,10 +448,8 @@ class IDSelectWithCreate(QtWidgets.QWidget):
             content_api.release_id(edit_widget.obj_id.get_id(), proto_user_id=0)
 
     def get_selected_id(self) -> Optional[planning.ID]:
-        """Get the currently selected ID."""
-        if self.id_select.currentText():
-            return self.id_select.get_selected_object()
-        return None
+        """Get the currently selected ID, or None when no object is selected."""
+        return self.id_select.get_selected_object()
 
     def set_selected_id(self, obj_id: planning.ID):
         """Set the selected ID."""
@@ -496,17 +582,9 @@ class IDListEdit(QtWidgets.QWidget):
         self.setLayout(main_layout)
 
     def add_id(self):
-        id_select_dialog = QtWidgets.QDialog(self)
-        id_select_dialog.setWindowTitle("Select ID")
-        dialog_layout = QtWidgets.QVBoxLayout()
-
-        id_select = IDSelect(self.model_type)
-        dialog_layout.addWidget(id_select)
-
-        id_select_dialog.setLayout(dialog_layout)
-
-        if id_select_dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-            selected_id = id_select.get_selected_object()
+        """Add an ID the user chooses. One that is listed already is not added again: the database holds it once."""
+        selected_id = _ask_for_id(self, self.model_type)
+        if selected_id is not None and selected_id not in self.get_ids():
             self.list_widget.addItem(str(selected_id))
 
     def remove_id(self):
@@ -549,7 +627,8 @@ class ListEdit(QtWidgets.QWidget, Generic[T]):
     ):
         super().__init__(parent)
         self.model_type = model_type
-        self.objects: list[T] = objects if objects else []
+        # A copy: the caller's list must stay as it is until the form is accepted
+        self.objects: list[T] = list(objects) if objects else []
         self.init_ui()
 
     def init_ui(self):
@@ -615,7 +694,7 @@ class ListEdit(QtWidgets.QWidget, Generic[T]):
                 # Export the form data (which includes the ID generated by IDDisplay)
                 form_data = edit_widget.export_content()
                 # Create the object in the database using the form data
-                content_api._create_object(form_data, proto_user_id=0)
+                _store_object(self, form_data, is_new=True)
                 # Add to the list
                 self.list_widget.addItem(str(form_data.obj_id))
                 self.objects.append(cast(T, form_data))
@@ -623,18 +702,9 @@ class ListEdit(QtWidgets.QWidget, Generic[T]):
                 # Dialog was cancelled - release the unused ID
                 content_api.release_id(edit_widget.obj_id.get_id(), proto_user_id=0)
         else:
-            # Fallback to the old selection dialog for types without edit widgets
-            object_select_dialog = QtWidgets.QDialog(self)
-            object_select_dialog.setWindowTitle("Select Item")
-            dialog_layout = QtWidgets.QVBoxLayout()
-
-            object_select = IDSelect(self.model_type)
-            dialog_layout.addWidget(object_select)
-
-            object_select_dialog.setLayout(dialog_layout)
-
-            if object_select_dialog.exec() == QtWidgets.QDialog.DialogCode.Accepted:
-                selected_id = object_select.get_selected_object()
+            # Fallback to a selection dialog for types without edit widgets
+            selected_id = _ask_for_id(self, self.model_type)
+            if selected_id is not None:
                 # Retrieve the full object from the database using the ID
                 obj = content_api.retrieve_object(selected_id)
                 if obj:
@@ -673,7 +743,7 @@ class ListEdit(QtWidgets.QWidget, Generic[T]):
             # Export the updated form data
             form_data = edit_widget.export_content()
             # Update the object in the database
-            content_api.update_object(form_data, proto_user_id=0)
+            _store_object(self, form_data, is_new=False)
             # Update in our local list
             self.objects[row] = cast(T, form_data)
             # Update the list item display
@@ -886,7 +956,8 @@ class PointEdit(QtWidgets.QWidget, ThemedWidget):
             entity_context_func=self._get_entity_context,
             placeholder="Story point name",
         )
-        self.objective = IDSelect(planning.Objective)
+        self.objective = IDSelect(planning.Objective, allow_none=True)
+        self.objective.set_selected_id(self.point.objective if self.point else None)
 
         form_layout.addRow("ID:", self.obj_id)
         form_layout.addRow("Name:", self.name)
@@ -918,16 +989,11 @@ class PointEdit(QtWidgets.QWidget, ThemedWidget):
 
     def export_content(self) -> planning.Point:
         """Export the form data as a Point object."""
-        # Get objective ID, handling empty selection
-        objective_id = None
-        if self.objective.currentText():
-            objective_id = self.objective.get_selected_object()
-
         return planning.Point(
             obj_id=self.obj_id.get_id(),  # type: ignore[arg-type]
             name=self.name.text(),
             description=self.description.toPlainText(),
-            objective=objective_id,
+            objective=self.objective.get_selected_object(),
         )
 
 
@@ -1022,13 +1088,21 @@ class SegmentEdit(QtWidgets.QWidget, ThemedWidget):
         self.setLayout(main_layout)
 
     def _on_point_created(self, point: planning.Point):
-        """Propagate a newly created point to the parent campaign's storypoints list."""
-        parent = self.parent()
-        while parent is not None:
-            if isinstance(parent, CampaignPlanEdit):
-                parent.storypoints.add_existing_object(point)
-                return
-            parent = parent.parent()
+        """Offer a newly created point for both ends, and add it to the parent campaign's storypoints list."""
+        for selector in (self.start, self.end):
+            selector.id_select.refresh()
+        plan_edit = _find_plan_edit(self)
+        if plan_edit is not None:
+            plan_edit.storypoints.add_existing_object(point)
+
+    def _find_point(self, point_id: planning.ID) -> Optional[planning.Object]:
+        """The point as the open campaign has it (an imported one is not stored yet), else as it is stored."""
+        plan_edit = _find_plan_edit(self)
+        if plan_edit is not None:
+            for point in plan_edit.storypoints.get_objects():
+                if point.obj_id == point_id:
+                    return point
+        return content_api.retrieve_object(point_id)
 
     def _view_point(self, id_select_widget: IDSelectWithCreate):
         """Open a read-only dialog to view the selected point."""
@@ -1036,12 +1110,13 @@ class SegmentEdit(QtWidgets.QWidget, ThemedWidget):
         if not selected_id:
             return
 
-        point = content_api.retrieve_object(selected_id)
+        point = self._find_point(selected_id)
         if not point or not isinstance(point, planning.Point):
             QtWidgets.QMessageBox.warning(self, "Not Found", f"Could not find Point {selected_id}.")
             return
 
         edit_widget = PointEdit(point)
+        _make_read_only(edit_widget)
         dialog = _create_edit_dialog(self, f"View Point {selected_id}", edit_widget)
 
         # Replace OK/Cancel with just Close for view-only
@@ -1227,20 +1302,42 @@ class MapEdit[K, V](QtWidgets.QWidget):
         self.table_widget.insertRow(row_position)
 
     def remove_entry(self):
-        selected_rows = set()
-        for item in self.table_widget.selectedItems():
-            selected_rows.add(item.row())
+        # Indexes, not selectedItems(): a cell that was never filled in has no item
+        selected_rows = {index.row() for index in self.table_widget.selectionModel().selectedIndexes()}
         for row in sorted(selected_rows, reverse=True):
             self.table_widget.removeRow(row)
 
-    def get_map(self) -> dict[str, str]:
-        result = {}
+    def _entries(self) -> list[tuple[str, str]]:
+        """The key and value of every row that is not empty."""
+        entries = []
         for row in range(self.table_widget.rowCount()):
             key_item = self.table_widget.item(row, 0)
             value_item = self.table_widget.item(row, 1)
-            if key_item and value_item:
-                result[key_item.text()] = value_item.text()
-        return result
+            key = key_item.text() if key_item else ""
+            value = value_item.text() if value_item else ""
+            if key.strip() or value.strip():
+                entries.append((key, value))
+        return entries
+
+    def problem(self, name: str, whole_numbers: bool = False) -> Optional[str]:
+        """What must be corrected before the table called name can be saved, or None."""
+        seen = set()
+        for key, value in self._entries():
+            if not key.strip():
+                return f"{name}: enter a name for the value '{value}', or remove the row."
+            if key in seen:
+                return f"{name}: '{key}' is listed twice. Rename or remove one of them."
+            seen.add(key)
+            if whole_numbers:
+                try:
+                    int(value)
+                except ValueError:
+                    return f"{name}: '{key}' must be a whole number, such as 3 or -1, not '{value}'."
+        return None
+
+    def get_map(self) -> dict[str, str]:
+        """The table as a dict. Check problem() first: of two rows with the same key only the last is kept."""
+        return dict(self._entries())
 
 
 class ItemEdit(QtWidgets.QWidget, ThemedWidget):
@@ -1306,6 +1403,10 @@ class ItemEdit(QtWidgets.QWidget, ThemedWidget):
         container.setLayout(container_layout)
         main_layout.addWidget(container)
         self.setLayout(main_layout)
+
+    def form_problem(self) -> Optional[str]:
+        """What must be corrected before the form can be saved, or None (see _create_edit_dialog)."""
+        return self.properties.problem("Properties")
 
     def export_content(self) -> planning.Item:
         """Export the form data as an Item object."""
@@ -1407,12 +1508,17 @@ class CharacterEdit(QtWidgets.QWidget, ThemedWidget):
         main_layout.addWidget(container)
         self.setLayout(main_layout)
 
+    def form_problem(self) -> Optional[str]:
+        """What must be corrected before the form can be saved, or None (see _create_edit_dialog)."""
+        return self.attributes.problem("Attributes", whole_numbers=True) or self.skills.problem(
+            "Skills", whole_numbers=True
+        )
+
     def export_content(self) -> planning.Character:
-        """Export the form data as a Character object."""
+        """Export the form data as a Character object. Raises ValueError if form_problem() reports a problem."""
         # Note: MapEdit.get_map() returns dict[str, str], but we need dict[str, int] for attributes and skills
-        # Converting the values to int
-        attributes_dict = {k: int(v) if v.isdigit() else 0 for k, v in self.attributes.get_map().items()}
-        skills_dict = {k: int(v) if v.isdigit() else 0 for k, v in self.skills.get_map().items()}
+        attributes_dict = {k: int(v) for k, v in self.attributes.get_map().items()}
+        skills_dict = {k: int(v) for k, v in self.skills.get_map().items()}
 
         return planning.Character(
             obj_id=self.obj_id.get_id(),  # type: ignore[arg-type]
@@ -1599,7 +1705,9 @@ class CampaignPlanEdit(QtWidgets.QWidget, ThemedWidget):
     def __init__(self, campaign_plan: Optional[planning.CampaignPlan] = None, parent=None):
         super().__init__(parent)
         self.campaign_plan = campaign_plan
+        self._saved_state: Optional[dict[str, Any]] = None
         self.init_ui()
+        self.mark_saved()
 
     def init_ui(self):
         from ..themes.colors import get_colors_for_type
@@ -1799,6 +1907,18 @@ class CampaignPlanEdit(QtWidgets.QWidget, ThemedWidget):
             characters=self.characters.get_objects(),
             locations=self.locations.get_objects(),
         )
+
+    def has_unsaved_changes(self) -> bool:
+        """Whether the form differs from what it held when it was opened or last saved."""
+        return object_data(self.export_content()) != self._saved_state
+
+    def mark_saved(self):
+        """Take what the form holds now as saved."""
+        self._saved_state = object_data(self.export_content())
+
+    def mark_unsaved(self):
+        """Take the whole campaign as unsaved, as it is after an import."""
+        self._saved_state = None
 
     def save_to_database(self):
         """Handle save button click - delegate to main window."""
